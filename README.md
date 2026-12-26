@@ -20,6 +20,7 @@ Site statique, sans étape de build. three.js vient du CDN jsDelivr.
 - `js/pad.js` : la zone d'écriture
 - `js/stadium.js`, `js/build3d.js` : le stade 3D
 - `js/store.js` : la progression, gardée dans le navigateur
+- `js/photos.js` : le cahier de photos, gardé dans le navigateur (rien n'est envoyé)
 - `js/i18n.js` : les textes FR / EN
 
 Essayer en local : `python3 -m http.server`, puis ouvrir http://localhost:8000

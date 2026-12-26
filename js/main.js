@@ -5,6 +5,7 @@ import { Sound } from './audio.js';
 import { Store, newPlayer, SHIRTS } from './store.js';
 import { T, PARENTS, SOURCES } from './i18n.js';
 import { WEEKS, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
+import { shrink, savePhoto, deletePhoto, listPhotos, deletePlayerPhotos } from './photos.js';
 import { glyph, LOWER, UPPER, DIGITS, MOVES, hasGlyph } from './letters.js';
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +84,7 @@ function boot() {
   store.onRemote = () => { lang = store.s.lang; t = T[lang]; applyPlayerLook(); if (!G.on) renderHome(); };
   store.connect();
   window.__booted = true;
+  resumePaper();
   loop(true);
 }
 function fatal() { const f = $('fatal'); f.textContent = t.loadFail; f.hidden = false; }
@@ -223,7 +225,8 @@ function openAlbum() {
   const tally = lang === 'en' ? `${c.gold} gold · ${c.silver} silver · ${c.bronze} bronze` : `${c.gold} or · ${c.silver} argent · ${c.bronze} bronze`;
   const sets = { lower: LOWER, upper: UPPER, digits: DIGITS, moves: MOVES };
   const tabs = el('div', { class: 'tabs', role: 'tablist' });
-  for (const k of Object.keys(sets)) tabs.append(el('button', { class: 'tab' + (k === albumTab ? ' on' : ''), role: 'tab', 'aria-selected': k === albumTab ? 'true' : 'false', text: t.tabs[k], onclick: () => { albumTab = k; snd.tap(); openAlbum(); } }));
+  for (const k of [...Object.keys(sets), 'book']) tabs.append(el('button', { class: 'tab' + (k === albumTab ? ' on' : ''), role: 'tab', 'aria-selected': k === albumTab ? 'true' : 'false', text: t.tabs[k], onclick: () => { albumTab = k; snd.tap(); openAlbum(); } }));
+  if (albumTab === 'book') { body.append(tabs); return showBook(body); }
   const grid = el('div', { class: 'grid' });
   for (const ch of sets[albumTab]) {
     const lv = store.level(ch);
@@ -237,6 +240,25 @@ function openAlbum() {
   body.append(el('p', { style: 'margin:0', text: `${t.albumHint} ${tally}.` }), tabs, grid,
     el('div', { class: 'legend' }, el('span', { class: 'b', text: t.tiers[1] }), el('span', { class: 's', text: t.tiers[3] }), el('span', { class: 'g', text: t.tiers[4] })),
     el('h3', { style: 'font-size:19px;margin-top:8px', text: t.customWord }), el('div', { class: 'formrow' }, input, el('button', { class: 'btn', text: t.write, onclick: go })));
+}
+
+const dateOf = (ms) => new Date(ms).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+/** A photo with a gold ring round the letter the child chose. */
+function photoView(p) { return el('div', { class: 'photo' }, el('img', { src: p.src, alt: p.label || t.paperTitle }), p.star ? el('i', { class: 'pring', style: `left:${p.star.x * 100}%;top:${p.star.y * 100}%` }) : null); }
+async function showBook(body) {
+  let list = [];
+  try { list = await listPhotos(store.pl.id); } catch (e) { /* storage blocked: show an empty notebook */ }
+  if (!body.isConnected || albumTab !== 'book') return;
+  body.append(el('p', { style: 'margin:0', text: list.length ? t.bookHint : t.bookEmpty }));
+  body.append(el('div', { class: 'book' }, list.map((p) => el('button', { class: 'page', onclick: () => { snd.tap(); openPhoto(p); } }, photoView(p), el('b', { text: dateOf(p.t) }), el('span', { text: p.label })))));
+}
+function openPhoto(p) {
+  const back = () => { snd.tap(); openAlbum(); };
+  card(el('h2', { text: dateOf(p.t) }), photoView(p), el('p', { text: p.label }), el('div', { class: 'actions' },
+    el('button', { class: 'btn', text: t.back, onclick: back }),
+    el('button', { class: 'btn small danger', text: t.bookDelete, onclick: () => card(el('h2', { text: t.bookDeleteAsk }), el('div', { class: 'actions' },
+      el('button', { class: 'btn danger', text: t.yes, onclick: async () => { try { await deletePhoto(p.id); } catch (e) { /* ignore */ } openAlbum(); } }),
+      el('button', { class: 'btn', text: t.no, onclick: () => openPhoto(p) }))) })));
 }
 
 function seg(options, value, onPick, stack = false) {
@@ -281,7 +303,7 @@ function closeCard() { $('card').classList.remove('on'); }
 
 function askReset() {
   card(el('h2', { text: t.resetAsk }), el('div', { class: 'actions' },
-    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps }; store.save(); openParents(); } }),
+    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; deletePlayerPhotos(old.id).catch(() => {}); store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps }; store.save(); openParents(); } }),
     el('button', { class: 'btn', text: t.no, onclick: openParents })));
 }
 
@@ -302,7 +324,7 @@ function openPlayer(i) {
       field(t.pace, seg([[1, t.pace1], [2, t.pace2]], draft.pace, (v) => { draft.pace = v; render(); }, true)),
       el('div', { class: 'actions' },
         el('button', { class: 'btn', text: t.save, onclick: () => { Object.assign(p, draft, { name: draft.name.trim() }); store.save(); applyPlayerLook(); show('home'); renderHome(); } }),
-        store.s.players.length > 1 ? el('button', { class: 'btn small danger', text: t.remove, onclick: () => { store.forget(p.id); store.s.players.splice(i, 1); store.s.cur = 0; store.save(); applyPlayerLook(); show('home'); renderHome(); } }) : null));
+        store.s.players.length > 1 ? el('button', { class: 'btn small danger', text: t.remove, onclick: () => { store.forget(p.id); deletePlayerPhotos(p.id).catch(() => {}); store.s.players.splice(i, 1); store.s.cur = 0; store.save(); applyPlayerLook(); show('home'); renderHome(); } }) : null));
   };
   render();
 }
@@ -363,6 +385,7 @@ function askQuit() {
     el('button', { class: 'btn ghost', text: t.home, onclick: () => leaveMatch() })));
 }
 function leaveMatch() {
+  dropMatch();
   if (G.on && !G.free) store.playedSecs((performance.now() - G.t0) / 1000);
   store.save();
   clearTimers();
@@ -576,25 +599,70 @@ function warmUp() {
   later(adv, 6000);
 }
 
+// Some phones close the page while the camera is open: remember the match so that it carries on.
+const PENDING = 'crayon-dor.paper';
+function keepMatch() { try { sessionStorage.setItem(PENDING, JSON.stringify({ at: Date.now(), player: store.pl.id, w: G.w, d: G.d, items: G.items, i: G.i, goals: G.goals, letters: G.letters, cards: G.cards, ms: performance.now() - G.t0 })); } catch (e) { /* ignore */ } }
+function dropMatch() { try { sessionStorage.removeItem(PENDING); } catch (e) { /* ignore */ } }
+function resumePaper() {
+  let m = null;
+  try { m = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (e) { /* ignore */ }
+  dropMatch();
+  if (!m || m.player !== store.pl.id || Date.now() - m.at > 15 * 60000 || !m.items[m.i] || m.items[m.i].type !== 'paper') return;
+  G = { on: true, free: false, w: m.w, d: m.d, items: m.items, i: m.i, goals: m.goals, letters: m.letters, cards: m.cards, t0: performance.now() - m.ms, bonus: 9, used: [], phase: 'write', lastStyle: '', item: m.items[m.i] };
+  enterPlay(); $('hudA').textContent = G.goals;
+  paperMission(G.item);
+}
+
 function paperMission(it) {
-  const pl = store.pl;
+  const pl = store.pl, match = G;
+  let label = '';
   const big = el('div', { class: 'modelbig' });
   let text;
   if (it.glyphs && it.glyphs.length) {
     for (const ch of it.glyphs) big.append(glyphCanvas(ch, { size: it.glyphs.length > 2 ? 104 : 132, numbers: true }));
+    label = it.glyphs[0][0] === '_' ? t.tabs.moves : it.glyphs.join('  ');
     text = it.glyphs[0][0] === '_' ? t.paperMove : it.glyphs.length > 1 ? t.paperGlyphs : t.paperGlyph;
   } else if (it.sentence) {
     const s = [...G.items].reverse().find((x) => x.type === 'sentence');
-    big.append(el('div', { class: 'txt', text: s ? s.text : (lang === 'en' ? 'I can write.' : 'Je sais écrire.') }));
+    label = s ? s.text : (lang === 'en' ? 'I can write.' : 'Je sais écrire.');
+    big.append(el('div', { class: 'txt', text: label }));
     text = t.paperSentence;
   } else {
     const ws = G.items.filter((x) => x.type === 'word').slice(0, 4).map((x) => x.text);
-    big.append(el('div', { class: 'txt', text: ws.length ? ws.join('   ') : (pl.name || 'ami') }));
+    label = ws.length ? ws.join('   ') : (pl.name || 'ami');
+    big.append(el('div', { class: 'txt', text: label }));
     text = t.paperWords;
   }
-  card(el('h2', { text: t.paperTitle }), big, el('p', { text }), el('p', { class: 'tip', text: pickOne(t.paperTips) }), el('div', { class: 'actions' },
-    el('button', { class: 'btn', text: t.paperDone, onclick: () => { snd.tap(); closeCard(); stadium.chalkHide(); pad.end(); kick(1, { golden: true }); } }),
-    el('button', { class: 'btn ghost small', text: t.paperSkip, onclick: () => { snd.tap(); closeCard(); G.i++; nextItem(); } })));
+  const live = () => G === match && G.item === it;
+  const shoot = () => { dropMatch(); snd.tap(); closeCard(); stadium.chalkHide(); pad.end(); kick(1, { golden: true }); };
+  const file = el('input', { type: 'file', id: 'paperFile', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': t.paperPhoto });
+  const take = () => { snd.tap(); keepMatch(); file.value = ''; file.click(); };
+  file.addEventListener('change', async () => {
+    const f = file.files && file.files[0]; if (!f) return;
+    let src; try { src = await shrink(f); } catch (e) { toast(t.paperFail); return; }
+    dropMatch();
+    if (live()) starPhoto({ id: pl.id + '-' + Date.now(), player: pl.id, t: Date.now(), w: G.w, d: G.d, label, src, star: null });
+  });
+  // the child judges the page: tap the best letter, then shoot
+  const starPhoto = (photo) => {
+    const view = photoView(photo), ask = el('p', { style: 'font-weight:700', text: t.paperStar });
+    const img = view.querySelector('img');
+    view.addEventListener('click', (e) => {
+      const r = img.getBoundingClientRect();
+      photo.star = { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+      let ring = view.querySelector('.pring'); if (!ring) { ring = el('i', { class: 'pring' }); view.append(ring); }
+      ring.style.left = photo.star.x * 100 + '%'; ring.style.top = photo.star.y * 100 + '%';
+      ask.textContent = t.paperStarOk; snd.star();
+    });
+    card(ask, view, file, el('div', { class: 'actions' },
+      el('button', { class: 'btn', text: t.paperShoot, onclick: () => { savePhoto(photo).catch(() => toast(t.paperNoSave, 3500)); shoot(); } }),
+      el('button', { class: 'btn ghost small', text: t.paperRetake, onclick: take })));
+    snd.say(t.paperStar, lang);
+  };
+  card(el('h2', { text: t.paperTitle }), big, el('p', { text }), el('p', { class: 'tip', text: pickOne(t.paperTips) }), file, el('div', { class: 'actions' },
+    el('button', { class: 'btn', text: t.paperPhoto, onclick: take }),
+    el('button', { class: 'btn ghost small', text: t.paperNoPhoto, onclick: shoot }),
+    el('button', { class: 'btn ghost small', text: t.paperSkip, onclick: () => { dropMatch(); snd.tap(); closeCard(); G.i++; nextItem(); } })));
   snd.say(text, lang);
 }
 
