@@ -75,6 +75,7 @@ function boot() {
   pad = new Pad($('ink'), stadium, snd);
   snd.on = store.s.sound; snd.voiceOn = store.s.voice; snd.lang = lang;
   wirePad();
+  pen.only = !!store.s.penOnly; pen.onRefuse = () => toast(t.takePen);
   wireUi();
   resize();
   window.addEventListener('resize', resize);
@@ -308,6 +309,8 @@ function openParents() {
     field(t.language, seg([['fr', 'Français'], ['en', 'English']], lang, (v) => { setLang(v); openParents(); })),
     field(t.sound, seg([[true, 'On'], [false, 'Off']], store.s.sound, (v) => { store.s.sound = v; snd.on = v; store.save(); syncSound(); openParents(); })),
     field(t.voice, seg([[true, 'On'], [false, 'Off']], store.s.voice, (v) => { store.s.voice = v; snd.voiceOn = v; store.save(); if (v) snd.say(t.tagline, lang); openParents(); })),
+    field(t.penOnly, seg([[true, 'On'], [false, 'Off']], !!store.s.penOnly, (v) => { store.s.penOnly = v; pen.only = v; store.save(); openParents(); $('panelBody').scrollTop = 1e6; })),
+    el('p', { style: 'font-size:15px;color:var(--mute)', text: t.penOnlyHint }),
     field(t.unlock, seg([[true, 'On'], [false, 'Off']], !!pl.unlocked, (v) => { pl.unlocked = v; store.save(); openParents(); })),
     el('div', { class: 'formrow' }, el('button', { class: 'btn small ghost', text: `${t.player} : ${pl.name || store.s.cur + 1}`, onclick: () => openPlayer(store.s.cur) }), el('button', { class: 'btn small danger', text: t.reset, onclick: askReset })),
   );

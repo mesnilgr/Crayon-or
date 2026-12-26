@@ -31,6 +31,7 @@ export const T = {
     // paper
     midTitle: { five: 'Mission crayon', sizes: 'Géant, moyen, mini', copy: 'Mission crayon', dictation: 'Dictée mystère' },
     midText: { five: 'Écris 5 fois au crayon, sur ta feuille.', sizes: 'Écris-la au crayon en très grand, puis en moyen, puis en tout petit.', copy: 'Recopie au crayon, sur ta feuille.', dictation: 'Écoute, puis écris au crayon sur ta feuille, sans modèle.' },
+    penOnly: 'Stylet seulement', penOnlyHint: 'Sur « On », le doigt n’écrit plus : il sert seulement aux boutons. Ce réglage vaut pour cet appareil.', takePen: 'Prends ton stylet pour écrire !',
     onScreen: 'Écrire ici au stylet', onPaper: 'C’est fait sur papier', sheetUndo: 'Annuler le trait', sheetClear: 'Page blanche', sheetPlan: { five: 'Écris 5 fois', sizes: 'En grand, en moyen, en petit', copy: 'Recopie', dictation: 'Écoute et écris', free: 'Écris, puis choisis la plus belle' },
     midReward: 'À la clé : une grande action !', listen: 'Écouter', reveal: 'J’ai écrit, montre-moi', compare: 'Compare avec ta feuille. Tu peux l’écrire encore une fois.',
     sayLetter: 'La lettre {c}.', sayCapital: 'La lettre {c}, en majuscule.', sayDigit: 'Le chiffre {c}.', papers: 'Missions papier par match',
@@ -81,6 +82,7 @@ export const T = {
     warmPosture: 'Feet flat, back straight. Your free hand holds the tablet.',
     midTitle: { five: 'Pencil mission', sizes: 'Giant, medium, mini', copy: 'Pencil mission', dictation: 'Mystery dictation' },
     midText: { five: 'Write it 5 times in pencil, on your paper.', sizes: 'Write it in pencil very big, then medium, then tiny.', copy: 'Copy it in pencil, on your paper.', dictation: 'Listen, then write it in pencil on your paper, with no model.' },
+    penOnly: 'Stylus only', penOnlyHint: 'When On, fingers no longer write: they only press buttons. This applies to this device.', takePen: 'Take your stylus to write!',
     onScreen: 'Write here with a stylus', onPaper: 'Done on paper', sheetUndo: 'Undo last line', sheetClear: 'Blank page', sheetPlan: { five: 'Write it 5 times', sizes: 'Big, medium, small', copy: 'Copy it', dictation: 'Listen and write', free: 'Write, then choose your best' },
     midReward: 'Your prize: a great big attack!', listen: 'Listen', reveal: 'I wrote it, show me', compare: 'Compare with your paper. You can write it once more.',
     sayLetter: 'The letter {c}.', sayCapital: 'Capital {c}.', sayDigit: 'The number {c}.', papers: 'Paper missions per match',
