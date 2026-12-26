@@ -1,0 +1,679 @@
+// main.js — the match itself: screens, the order of play, goals, saving.
+import { Stadium, FIELD, SHOTS, KEEPERS } from './stadium.js';
+import { Pad } from './pad.js';
+import { Sound } from './audio.js';
+import { Store, newPlayer, SHIRTS } from './store.js';
+import { T, PARENTS, SOURCES } from './i18n.js';
+import { WEEKS, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
+import { glyph, LOWER, UPPER, DIGITS, MOVES, hasGlyph } from './letters.js';
+
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+}
+const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const store = new Store();
+const snd = new Sound();
+let stadium, pad;
+let lang = store.s.lang;
+let t = T[lang];
+let G = { on: false };
+// timers run on the game clock (they pause with the game, and tests can fast-forward them)
+let clock = 0, timerId = 0;
+const timers = new Map();
+const later = (fn, ms) => { const id = ++timerId; timers.set(id, { at: clock + ms / 1000, fn }); return id; };
+const cancel = (id) => timers.delete(id);
+const clearTimers = () => timers.clear();
+function runTimers(dt) { clock += dt; for (const [id, tm] of [...timers]) if (tm.at <= clock && timers.has(id)) { timers.delete(id); tm.fn(); } }
+
+// ------------------------------------------------------------------ small drawings
+/** Draw a letter the way it is taught, inside a canvas. */
+function drawGlyph(cv, ch, { color = '#fbfdf6', size = 56, lines = true, pad: pd = 0.16, numbers = false } = {}) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const g0 = glyph(ch);
+  const wUnits = Math.max(g0.w, 1.2) + 0.7, hUnits = 3.6;
+  const w = Math.round(size * (wUnits / hUnits) * 1.15), h = size;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const u = (h * (1 - pd * 2)) / hUnits, ox = (w - g0.w * u) / 2, oy = h * pd + 2.3 * u;
+  const X = (x) => ox + x * u, Y = (y) => oy - y * u;
+  if (lines) {
+    g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.22)';
+    for (const y of [2, 1, 0, -1]) { g.setLineDash(y === 1 ? [3, 3] : []); g.globalAlpha = y === 0 ? 1.6 : 1; g.beginPath(); g.moveTo(3, Y(y)); g.lineTo(w - 3, Y(y)); g.stroke(); }
+    g.setLineDash([]); g.globalAlpha = 1;
+  }
+  g.strokeStyle = color; g.fillStyle = color; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = Math.max(2.2, u * 0.2);
+  for (const s of g0.strokes) {
+    if (s.dot) { g.beginPath(); g.arc(X(s.pts[0].x), Y(s.pts[0].y), Math.max(1.8, u * 0.13), 0, Math.PI * 2); g.fill(); continue; }
+    g.beginPath(); g.moveTo(X(s.pts[0].x), Y(s.pts[0].y)); for (const p of s.pts) g.lineTo(X(p.x), Y(p.y)); g.stroke();
+  }
+  if (numbers) g0.strokes.forEach((s, i) => { // where each stroke starts, in order
+    const p = s.pts[0], r = Math.max(7, u * 0.2);
+    g.fillStyle = '#22c55e'; g.beginPath(); g.arc(X(p.x), Y(p.y), r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.font = `700 ${Math.round(r * 1.35)}px Andika, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), X(p.x), Y(p.y) + 0.5);
+  });
+  return cv;
+}
+const glyphCanvas = (ch, o) => drawGlyph(document.createElement('canvas'), ch, o);
+
+// ------------------------------------------------------------------ boot
+let booted = false;
+function boot() {
+  if (booted) return; booted = true;
+  try { stadium = new Stadium($('gl')); } catch (e) { fatal(); console.error(e); return; }
+  $('fatal').hidden = true;
+  pad = new Pad($('ink'), stadium, snd);
+  snd.on = store.s.sound; snd.voiceOn = store.s.voice; snd.lang = lang;
+  wirePad();
+  wireUi();
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+  applyPlayerLook();
+  renderHome();
+  stadium.mode = 'orbit';
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { stadium.refreshFonts(); if (!G.on) renderHome(); });
+  store.onRemote = () => { lang = store.s.lang; t = T[lang]; applyPlayerLook(); if (!G.on) renderHome(); };
+  store.connect();
+  window.__booted = true;
+  loop(true);
+}
+function fatal() { const f = $('fatal'); f.textContent = t.loadFail; f.hidden = false; }
+
+let running = false, lastT = 0;
+function frame(now) {
+  if (!running) return;
+  const dt = Math.min(0.05, (now - lastT) / 1000 || 0.016); lastT = now;
+  tick(dt);
+  requestAnimationFrame(frame);
+}
+function tick(dt, draw = true) {
+  runTimers(dt);
+  if (G.on && G.rafale && G.rafale.live) rafaleTick(dt);
+  stadium.update(dt);
+  pad.update(dt);
+  if (draw) { stadium.render(); pad.draw(); }
+}
+/** Fast-forward the game without drawing (used by the automatic play tests). */
+function run(seconds, dt = 1 / 30) { for (let s = 0; s < seconds; s += dt) tick(dt, false); stadium.render(); pad.draw(); }
+function loop(on) { running = on; if (on) { lastT = performance.now(); requestAnimationFrame(frame); } }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { running = false; snd.hush(); } else if (window.__booted && !window.__manual && !running) loop(true); });
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
+  stadium.resize(w, h, dpr); pad.resize(w, h, dpr);
+  if (G.on) layoutPad();
+}
+function layoutPad() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const c = $('coach').getBoundingClientRect(), b = $('bottom').getBoundingClientRect();
+  const compact = H <= 520;
+  const top = c.bottom + 8, bottom = compact ? H - 8 : b.top - 6;
+  pad.setRect({ x: 8, y: top, w: W - 16, h: Math.max(120, bottom - top) });
+}
+
+// ------------------------------------------------------------------ home
+function setLang(l) {
+  lang = l; t = T[l]; store.s.lang = l; snd.lang = l; store.save();
+  document.documentElement.lang = l;
+}
+function keeperOf(w) { return KEEPERS[w % KEEPERS.length]; }
+function keeperName(w) { return keeperOf(w)[lang]; }
+function keeperShort(w) { return keeperName(w).split(/[\s’']/).pop().toUpperCase(); }
+function playerShort() { const n = (store.pl.name || '').trim(); return n ? n.toUpperCase().slice(0, 9) : t.you; }
+function applyPlayerLook() {
+  const pl = store.pl;
+  stadium.setStriker({ shirt: pl.shirt, socks: pl.shirt, hair: pl.hair, skin: pl.skin, number: pl.num, name: (pl.name || '').toUpperCase().slice(0, 9) });
+}
+function seasonOver() { const pl = store.pl; return !!pl.done['15-5']; }
+function restDay() { const pl = store.pl; return !seasonOver() && !pl.unlocked && pl.lastDay === store.today(); }
+
+function renderHome() {
+  document.title = t.title;
+  $('homeTitle').textContent = t.title; $('homeTag').textContent = t.tagline;
+  $('navSeason').textContent = t.season; $('navAlbum').textContent = t.album; $('navParents').textContent = t.parents;
+  $('btnShowLabel').textContent = t.showMe;
+  for (const sp of $('langSwitch').children) sp.classList.toggle('on', sp.dataset.l === lang);
+  const box = $('players'); box.replaceChildren();
+  store.s.players.forEach((p, i) => {
+    const on = i === store.s.cur;
+    const chip = el('button', { class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', onclick: () => { snd.unlock(); snd.tap(); if (on) openPlayer(i); else { store.s.cur = i; store.save(); applyPlayerLook(); renderHome(); } } },
+      el('span', { class: 'num', style: `background:${p.shirt}`, text: p.num }), el('span', { text: p.name || `${t.player} ${i + 1}` }),
+      on ? el('span', { class: 'edit', 'aria-hidden': 'true' }, svgPencil()) : null);
+    box.append(chip);
+  });
+  if (store.s.players.length < 4) box.append(el('button', { class: 'chip add', 'aria-label': t.addPlayer, onclick: () => { snd.unlock(); snd.tap(); store.s.players.push(newPlayer(store.s.players.length)); store.s.cur = store.s.players.length - 1; store.save(); applyPlayerLook(); renderHome(); openPlayer(store.s.cur); } }, '+'));
+  const pl = store.pl, { w, d } = pl.pos;
+  const day = daysOf(w, lang)[d];
+  const rest = restDay();
+  $('ctaMain').textContent = seasonOver() ? t.replay : rest ? t.tomorrow : t.matchToday;
+  $('ctaSub').textContent = seasonOver() ? t.seasonDone : `${rest ? t.tomorrowSub + ' : ' : ''}${t.week} ${w + 1} · ${t.day} ${d + 1} · ${WEEKS[w][lang]} · ${t.versus} ${keeperName(w)}`;
+  $('cta').classList.toggle('rest', rest);
+  const nw = $('ctaNew'); nw.replaceChildren();
+  const fresh = day.new.filter((c) => c[0] !== '_').slice(0, 3);
+  if (fresh.length) for (const c of fresh) nw.append(glyphCanvas(c, { size: 44, lines: false, pad: 0.05 }));
+  else if (day.new.length) nw.append(glyphCanvas(day.new[0], { size: 44, lines: false, pad: 0.05 }));
+  else nw.append(el('span', { style: 'font-family:var(--display);color:var(--gold);font-size:13px;line-height:1.1;text-align:center;padding:0 4px', text: t.kinds[day.kind] }));
+  stadium.setKeeper(w);
+  stadium.setScore({ home: playerShort(), away: keeperShort(w), a: 0, b: 0, note: '' });
+  stadium.setBoard(t.title.toUpperCase());
+  stadium.showScoreboard(false);
+}
+function svgPencil() { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '16'); s.setAttribute('height', '16'); s.innerHTML = '<path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>'; return s; }
+
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
+function hideScreens() { for (const s of document.querySelectorAll('.screen')) s.classList.remove('on'); }
+
+function wireUi() {
+  $('cta').addEventListener('click', () => {
+    snd.unlock(); const { w, d } = store.pl.pos;
+    if (!restDay()) return startMatch(w, d);
+    snd.tap();
+    card(el('h2', { text: t.tomorrow }), el('div', { class: 'hands', 'aria-hidden': 'true', text: '🌙' }), el('p', { text: t.tomorrowText }), el('div', { class: 'actions' },
+      el('button', { class: 'btn', text: t.trainNow, onclick: () => { snd.tap(); openAlbum(); } }),
+      el('button', { class: 'btn ghost small', text: t.playAnyway, onclick: () => { snd.tap(); closeCard(); startMatch(w, d); } }),
+      el('button', { class: 'btn ghost small', text: t.close, onclick: () => { snd.tap(); show('home'); } })));
+  });
+  $('langSwitch').addEventListener('click', () => { snd.unlock(); snd.tap(); setLang(lang === 'fr' ? 'en' : 'fr'); renderHome(); });
+  $('navSeason').addEventListener('click', () => { snd.unlock(); snd.tap(); openSeason(); });
+  $('navAlbum').addEventListener('click', () => { snd.unlock(); snd.tap(); openAlbum(); });
+  $('navParents').addEventListener('click', () => { snd.unlock(); snd.tap(); openParents(); });
+  $('panelBack').addEventListener('click', () => { snd.tap(); show('home'); renderHome(); });
+  $('btnHome').addEventListener('click', () => { snd.tap(); askQuit(); });
+  $('btnSound').addEventListener('click', () => { store.s.sound = !store.s.sound; snd.on = store.s.sound; if (!snd.on) snd.hush(); store.save(); syncSound(); snd.tap(); });
+  $('btnShow').addEventListener('click', () => { snd.tap(); showMe(); });
+  // during a penalty, a tap after the goal moves on
+  window.addEventListener('pointerdown', () => { if (G.on && G.phase === 'kick' && G.canSkip) endKick(); });
+  syncSound();
+}
+function syncSound() { $('btnSound').classList.toggle('off', !store.s.sound); $('btnSound').setAttribute('aria-label', store.s.sound ? t.soundOn : t.soundOff); }
+
+// ------------------------------------------------------------------ panels
+function openPanel(title, right = '') { $('panelTitle').textContent = title; $('panelRight').textContent = right; $('panelBody').replaceChildren(); $('panelBody').scrollTop = 0; show('panel'); return $('panelBody'); }
+
+function openSeason() {
+  const pl = store.pl, body = openPanel(t.season, `${Object.keys(pl.done).length} / 96`);
+  const posN = pl.pos.w * 6 + pl.pos.d;
+  WEEKS.forEach((W, w) => {
+    const row = el('div', { class: 'weekrow' + (w === pl.pos.w && !seasonOver() ? ' now' : w > pl.pos.w && !pl.unlocked ? ' later' : '') },
+      el('div', { class: 'wk', text: w + 1 }), el('h3', { text: W[lang] }), el('div', { class: 'sub', text: `${W.sub[lang]} · ${t.versus} ${keeperName(w)}` }));
+    const days = el('div', { class: 'days' });
+    daysOf(w, lang).forEach((day, d) => {
+      const n = w * 6 + d, done = !!pl.done[w + '-' + d], now = n === posN && !seasonOver();
+      const open = done || n <= posN || pl.unlocked;
+      days.append(el('button', { class: 'daydot' + (done ? ' done' : '') + (now ? ' now' : '') + (day.kind === 'match' || day.kind === 'final' ? ' match' : ''), 'aria-label': `${t.week} ${w + 1}, ${t.day} ${d + 1}, ${t.kinds[day.kind]}`,
+        onclick: () => { snd.tap(); if (open) startMatch(w, d); else toast(t.locked); } }, day.kind === 'match' || day.kind === 'final' ? '★' : d + 1));
+    });
+    row.append(days); body.append(row);
+  });
+  const cur = body.children[pl.pos.w]; if (cur) body.scrollTop = Math.max(0, cur.offsetTop - body.offsetTop - 90);
+}
+
+let albumTab = 'lower';
+function openAlbum() {
+  const c = store.counts();
+  const body = openPanel(t.album);
+  const tally = lang === 'en' ? `${c.gold} gold · ${c.silver} silver · ${c.bronze} bronze` : `${c.gold} or · ${c.silver} argent · ${c.bronze} bronze`;
+  const sets = { lower: LOWER, upper: UPPER, digits: DIGITS, moves: MOVES };
+  const tabs = el('div', { class: 'tabs', role: 'tablist' });
+  for (const k of Object.keys(sets)) tabs.append(el('button', { class: 'tab' + (k === albumTab ? ' on' : ''), role: 'tab', 'aria-selected': k === albumTab ? 'true' : 'false', text: t.tabs[k], onclick: () => { albumTab = k; snd.tap(); openAlbum(); } }));
+  const grid = el('div', { class: 'grid' });
+  for (const ch of sets[albumTab]) {
+    const lv = store.level(ch);
+    const card = el('button', { class: 'lcard t' + lv, 'aria-label': `${ch[0] === '_' ? cue(ch, lang) : ch} : ${t.tiers[lv]}`, onclick: () => { snd.tap(); startPractice(ch); } });
+    card.append(glyphCanvas(ch, { size: 84, color: lv >= 4 ? '#ffd23f' : '#fbfdf6', lines: true }));
+    grid.append(card);
+  }
+  const input = el('input', { type: 'text', id: 'customWord', maxlength: '24', placeholder: t.customPlaceholder, 'aria-label': t.customWord, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const go = () => { const v = [...input.value.trim().replace(/[’‘]/g, "'")].filter((ch) => ch === ' ' || hasGlyph(ch)).join('').replace(/\s+/g, ' ').trim(); if (v) startPractice(v); };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  body.append(el('p', { style: 'margin:0', text: `${t.albumHint} ${tally}.` }), tabs, grid,
+    el('div', { class: 'legend' }, el('span', { class: 'b', text: t.tiers[1] }), el('span', { class: 's', text: t.tiers[3] }), el('span', { class: 'g', text: t.tiers[4] })),
+    el('h3', { style: 'font-size:19px;margin-top:8px', text: t.customWord }), el('div', { class: 'formrow' }, input, el('button', { class: 'btn', text: t.write, onclick: go })));
+}
+
+function seg(options, value, onPick, stack = false) {
+  const box = el('div', { class: 'seg' + (stack ? ' stack' : ''), role: 'group' });
+  for (const [val, text] of options) box.append(el('button', { class: val === value ? 'on' : '', 'aria-pressed': val === value ? 'true' : 'false', text, onclick: () => { snd.tap(); onPick(val); } }));
+  return box;
+}
+
+function openParents() {
+  const P = PARENTS[lang], pl = store.pl, body = openPanel(P.title);
+  const doc = el('div', { class: 'doc' });
+  doc.append(el('p', { class: 'lead', text: P.lead }));
+  doc.append(el('h3', { text: P.planTitle }));
+  const dl = el('dl'); for (const [a, b] of P.milestones) dl.append(el('dt', { text: a }), el('dd', { text: b })); doc.append(dl, el('p', { text: P.planNote }));
+  doc.append(el('h3', { text: P.whyTitle }));
+  for (const [a, b] of P.why) doc.append(el('div', { class: 'why' }, el('b', { text: a }), b));
+  doc.append(el('h3', { text: P.bodyTitle }), el('ul', {}, P.body.map((x) => el('li', { text: x }))));
+  // progress
+  const c = store.counts(), st = pl.stats;
+  doc.append(el('h3', { text: `${P.progressTitle} : ${pl.name || t.player + ' ' + (store.s.cur + 1)}` }));
+  const stats = el('div', { class: 'stats' });
+  for (const [v, k] of [[st.days.length, P.stats.days], [Math.round(st.secs / 60), P.stats.minutes], [st.goals, P.stats.goals], [st.letters, P.stats.letters], [`${c.bronze} · ${c.silver} · ${c.gold}`, P.stats.cards], [st.rafale || 0, P.stats.rafale]]) stats.append(el('div', { class: 'stat' }, el('b', { text: v }), el('span', { text: k })));
+  doc.append(stats);
+  // settings
+  doc.append(el('h3', { text: P.settingsTitle }));
+  const field = (label, control) => el('div', { class: 'field' }, el('span', { class: 'lab', text: label }), control);
+  doc.append(
+    field(t.language, seg([['fr', 'Français'], ['en', 'English']], lang, (v) => { setLang(v); openParents(); })),
+    field(t.sound, seg([[true, 'On'], [false, 'Off']], store.s.sound, (v) => { store.s.sound = v; snd.on = v; store.save(); syncSound(); openParents(); })),
+    field(t.voice, seg([[true, 'On'], [false, 'Off']], store.s.voice, (v) => { store.s.voice = v; snd.voiceOn = v; store.save(); if (v) snd.say(t.tagline, lang); openParents(); })),
+    field(t.unlock, seg([[true, 'On'], [false, 'Off']], !!pl.unlocked, (v) => { pl.unlocked = v; store.save(); openParents(); })),
+    el('div', { class: 'formrow' }, el('button', { class: 'btn small ghost', text: `${t.player} : ${pl.name || store.s.cur + 1}`, onclick: () => openPlayer(store.s.cur) }), el('button', { class: 'btn small danger', text: t.reset, onclick: askReset })),
+  );
+  doc.append(el('h3', { text: P.sourcesTitle }), el('ul', {}, SOURCES.map(([txt, url]) => el('li', {}, el('a', { href: url, target: '_blank', rel: 'noopener', text: txt })))));
+  if (window.customElements && window.claude) doc.append(el('p', {}, document.createElement('claude-share')));
+  body.append(doc);
+}
+
+// ------------------------------------------------------------------ cards (dialogs)
+function card(...kids) { const b = $('cardBox'); b.replaceChildren(...kids.flat().filter(Boolean)); show('card'); b.scrollTop = 0; return b; }
+function closeCard() { $('card').classList.remove('on'); }
+
+function askReset() {
+  card(el('h2', { text: t.resetAsk }), el('div', { class: 'actions' },
+    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps }; store.save(); openParents(); } }),
+    el('button', { class: 'btn', text: t.no, onclick: openParents })));
+}
+
+function openPlayer(i) {
+  const p = store.s.players[i];
+  const draft = { name: p.name, num: p.num, shirt: p.shirt, hand: p.hand, pace: p.pace, reps: p.reps };
+  const render = () => {
+    const name = el('input', { type: 'text', id: 'plName', maxlength: '12', value: draft.name, autocomplete: 'off', 'aria-label': t.name });
+    name.addEventListener('input', () => { draft.name = name.value; });
+    const num = el('input', { type: 'number', id: 'plNum', min: '1', max: '99', value: draft.num, inputmode: 'numeric', 'aria-label': t.number });
+    num.addEventListener('input', () => { draft.num = Math.max(1, Math.min(99, parseInt(num.value, 10) || 10)); });
+    const sw = el('div', { class: 'swatches' }, SHIRTS.map((c) => el('button', { class: 'swatch' + (c === draft.shirt ? ' on' : ''), style: `background:${c}`, 'aria-label': t.shirtColor, 'aria-pressed': c === draft.shirt ? 'true' : 'false', onclick: () => { draft.shirt = c; snd.tap(); render(); } })));
+    const field = (label, control) => el('div', { class: 'field', style: 'width:100%;text-align:left' }, el('span', { class: 'lab', text: label }), control);
+    card(el('h2', { text: draft.name || `${t.player} ${i + 1}` }),
+      field(t.name, name), field(t.number, num), field(t.shirtColor, sw),
+      field(t.hand, seg([['R', t.right], ['L', t.left]], draft.hand, (v) => { draft.hand = v; render(); })),
+      field(t.reps, seg([[2, '2'], [3, '3'], [4, '4'], [5, '5']], draft.reps, (v) => { draft.reps = v; render(); })),
+      field(t.pace, seg([[1, t.pace1], [2, t.pace2]], draft.pace, (v) => { draft.pace = v; render(); }, true)),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn', text: t.save, onclick: () => { Object.assign(p, draft, { name: draft.name.trim() }); store.save(); applyPlayerLook(); show('home'); renderHome(); } }),
+        store.s.players.length > 1 ? el('button', { class: 'btn small danger', text: t.remove, onclick: () => { store.forget(p.id); store.s.players.splice(i, 1); store.s.cur = 0; store.save(); applyPlayerLook(); show('home'); renderHome(); } }) : null));
+  };
+  render();
+}
+
+function toast(text, ms = 1900) { const n = $('toast'); n.textContent = text; n.hidden = false; n.style.animation = 'none'; void n.offsetWidth; n.style.animation = ''; clearTimeout(toast.id); toast.id = setTimeout(() => { n.hidden = true; }, ms); }
+function banner(big, sub = '') { $('bannerBig').textContent = big; $('bannerSub').textContent = sub; const b = $('banner'); b.hidden = false; b.style.display = 'none'; void b.offsetWidth; b.style.display = ''; }
+function hideBanner() { $('banner').hidden = true; }
+
+// ------------------------------------------------------------------ the match
+function composeSession(pl, w, d) {
+  const earned = store.earnedWords(lang);
+  let items = buildSession(pl, w, d, lang, earned);
+  if ((pl.pace || 1) > 1 && d < 4 && ['learn', 'words', 'sentences', 'speed'].includes(daysOf(w, lang)[d + 1].kind)) {
+    // turbo: today's match and tomorrow's in one, with a single warm-up, mission and whistle
+    const b = buildSession(pl, w, d + 1, lang, earned).filter((it) => !['warm', 'final'].includes(it.type) && !it.review && !it.warmup);
+    const tail = items.filter((it) => it.type === 'final');
+    const papers = [...items, ...b].filter((it) => it.type === 'paper');
+    const paper = papers.length ? { ...papers[0], glyphs: papers.flatMap((p) => p.glyphs || []).slice(0, 4) } : null;
+    items = [...items.filter((it) => !['paper', 'final'].includes(it.type)), ...b.filter((it) => it.type !== 'paper'), ...(paper ? [paper] : []), ...tail];
+  }
+  return items;
+}
+
+function startMatch(w, d) {
+  snd.unlock();
+  clearTimers();
+  const pl = store.pl;
+  G = { on: true, free: false, w, d, items: composeSession(pl, w, d), i: 0, goals: 0, letters: 0, cards: [], t0: performance.now(), bonus: 0, used: [], phase: '', lastStyle: '' };
+  enterPlay();
+  nextItem();
+}
+function startPractice(target) {
+  snd.unlock();
+  clearTimers();
+  const pl = store.pl;
+  G = { on: true, free: true, w: pl.pos.w, d: pl.pos.d, items: [practiceItem(pl, target)], i: 0, goals: 0, letters: 0, cards: [], t0: performance.now(), bonus: 0, used: [], phase: '', lastStyle: '' };
+  enterPlay();
+  nextItem();
+}
+function enterPlay() {
+  hideScreens();
+  $('hud').hidden = false; $('hud').classList.remove('kicking'); $('btnShowLabel').textContent = t.showMe;
+  $('hudHome').textContent = playerShort(); $('hudAway').textContent = keeperShort(G.w); $('hudA').textContent = '0'; $('hudB').textContent = '0';
+  stadium.setKeeper(G.w); applyPlayerLook();
+  stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: 0, b: 0, note: '' });
+  stadium.mode = 'write'; stadium.showScoreboard(true);
+  pad.lefty = store.pl.hand === 'L';
+  pad.maxPx = G.free ? 130 : WEEKS[G.w].px;
+  layoutPad();
+}
+
+function askQuit() {
+  if (!G.on) return;
+  const wasLive = G.rafale && G.rafale.live;
+  if (wasLive) G.rafale.paused = true;
+  card(el('h2', { text: lang === 'en' ? 'Leave the match?' : 'Quitter le match ?' }), el('div', { class: 'actions' },
+    el('button', { class: 'btn', text: lang === 'en' ? 'Keep playing' : 'Continuer', onclick: () => { closeCard(); if (wasLive) G.rafale.paused = false; } }),
+    el('button', { class: 'btn ghost', text: t.home, onclick: () => leaveMatch() })));
+}
+function leaveMatch() {
+  if (G.on && !G.free) store.playedSecs((performance.now() - G.t0) / 1000);
+  store.save();
+  clearTimers();
+  G = { on: false };
+  pad.end(); snd.hush(); hideBanner();
+  stadium.endKick('orbit'); stadium.chalkHide(); stadium.ball.visible = true; stadium.ballPlace(0, FIELD.spotZ);
+  $('hud').hidden = true; $('timebar').hidden = true;
+  show('home'); renderHome();
+}
+
+function nextItem() {
+  if (!G.on) return;
+  let it = G.items[G.i];
+  if (!it) { if (G.free) { leaveMatch(); openAlbum(); } else leaveMatch(); return; }
+  const mins = (performance.now() - G.t0) / 60000;
+  if (!G.free) {
+    const closing = it.type === 'paper' || it.type === 'final';
+    if (closing && mins < 10.5 && G.bonus < 6) { // extra time for quick children
+      const b = bonusItem(store.pl, G.w, G.d, lang, G.used);
+      if (b) { G.items.splice(G.i, 0, b); G.bonus++; it = b; if (G.bonus === 1) toast(t.extraTime, 2200); }
+    } else if (!closing && mins > 15) { // long enough for today: straight to the mission and the whistle
+      while (G.items[G.i] && !['paper', 'final'].includes(G.items[G.i].type)) G.i++;
+      it = G.items[G.i];
+    }
+  }
+  G.item = it; G.phase = 'write'; G.canSkip = false;
+  $('hud').classList.remove('kicking'); $('timebar').hidden = true;
+  if (it.type === 'warm') return warmUp();
+  if (it.type === 'paper') return paperMission(it);
+  if (it.type === 'final') return finalWhistle(it);
+  if (it.type === 'rafale') return rafaleIntro(it);
+  if (it.type === 'glyph') return runGlyph(it);
+  return runText(it);
+}
+
+// ---- coach bubble
+function coachSay(text, speak = false) { const n = $('coachLine'); n.textContent = text; n.style.fontSize = ''; let fs = parseFloat(getComputedStyle(n).fontSize); const box = $('coach'); let guard = 0; while (n.scrollHeight > box.clientHeight - 10 && fs > 12 && guard++ < 12) { fs -= 1; n.style.fontSize = fs + 'px'; } if (speak) snd.say(text, lang); }
+function setModelGlyph(ch, gone = false) { const m = $('model'); m.replaceChildren(glyphCanvas(ch, { size: 66, pad: 0.05 })); m.classList.toggle('gone', gone); $('coach').classList.remove('wide'); }
+function setModelText(text, emoji, cur, gone = false) {
+  const m = $('model'); const w = el('div', { class: 'word' });
+  let k = 0;
+  for (const ch of text) { if (ch === ' ') { w.append(' '); continue; } const b = el('b', { class: k === cur ? 'cur' : '', text: ch }); if (k > cur) b.style.color = 'var(--mute)'; w.append(b); k++; }
+  if (emoji) w.append(el('span', { class: 'emoji', text: emoji }));
+  m.replaceChildren(w); m.classList.toggle('gone', gone);
+  const wide = [...text].length > 7; $('coach').classList.toggle('wide', wide);
+  w.style.fontSize = ''; let fs = 30, guard = 0; const maxW = wide ? $('coach').clientWidth - 150 : window.innerWidth * 0.44;
+  while (w.scrollWidth > maxW && fs > 14 && guard++ < 20) { fs -= 1.5; w.style.fontSize = fs + 'px'; }
+}
+function setPips(n, filled = 0, stars = []) { const p = $('pips'); p.replaceChildren(); for (let i = 0; i < n; i++) p.append(el('span', { class: 'pip' + (i < filled ? ' on' : '') + (stars[i] ? ' star' : '') })); }
+
+function lineFor(slot, first, it) {
+  const ch = slot.ch, lv = store.level(ch), c = cue(ch, lang);
+  if (slot.help === 'guide') return lv === 0 && first && store.pl.stats.letters < 2 ? t.pushBall : c;
+  if (slot.help === 'fade') return c || t.fadeLine;
+  if (it && it.duel && t.duelTip[ch]) return t.duelTip[ch];
+  return first ? t.memoLine + ' ' + c : t.memoAgain;
+}
+
+function runGlyph(it) {
+  const reps = it.plan.length;
+  stadium.setBoard(Array(reps).fill(it.ch[0] === '_' ? '★' : it.ch).join('   '));
+  setPips(reps);
+  $('stepLabel').textContent = it.bonus ? t.extraTime : it.duel ? `${t.duel} ${it.duel.join(' – ')}` : it.steps ? `${it.step} / ${it.steps}` : '';
+  const demo = !!it.fresh || (it.plan[0] === 'guide' && store.level(it.ch) === 0);
+  pad.begin(Array(reps).fill(it.ch), it.plan, { spread: true, demo, glide: G.glide, glideTime: reduced ? 0.15 : 0.85 }); G.glide = false;
+  setModelGlyph(it.ch);
+  coachSay(lineFor(pad.slot, true, it), true);
+  G.used.push(it.ch);
+}
+function runText(it) {
+  const chars = [...it.text].filter((c) => c !== ' ');
+  stadium.setBoard(it.text.toUpperCase());
+  setPips(0);
+  $('stepLabel').textContent = it.bonus ? t.extraTime : '';
+  pad.begin(it.text, it.mode, { spread: false, demo: false, glide: G.glide, glideTime: reduced ? 0.15 : 0.85 }); G.glide = false;
+  setModelText(it.text, it.emoji, 0);
+  coachSay(it.earned ? t.earnedWord : it.type === 'sentence' ? t.writeSentence : t.writeWord, false);
+  snd.say(it.text, lang);
+  G.used.push(it.text);
+  $('stepLabel').textContent = `${it.bonus ? t.extraTime + ' · ' : ''}0 / ${chars.length}`;
+}
+
+function showMe() {
+  if (!G.on || G.phase !== 'write' || !pad.active) return;
+  const s = pad.slot; if (!s || s.done) return;
+  s.peeked = true; $('model').classList.remove('gone');
+  if (s.help === 'memo') { s.clean = false; s.help = 'fade'; pad.rearm(); }
+  pad.playDemo();
+  coachSay(cue(s.ch, lang), true);
+}
+
+function wirePad() {
+  pad.on.touch = () => snd.unlock();
+  pad.on.hint = (kind, slot) => {
+    if (kind === 'start') coachSay(slot.help === 'memo' ? t.hintStartMemo : t.hintStart);
+    else { coachSay(t.hintModel); $('model').classList.remove('gone'); }
+  };
+  pad.on.letter = (i, slot) => {
+    const it = G.item;
+    const clean = slot.clean && slot.help === slot.mode;
+    const res = store.wrote(slot.ch, clean ? slot.mode : slot.help, clean, slot.precision, slot.speed);
+    G.letters++;
+    store.save(false);
+    if (res.after > res.before && t.cardUp[res.after] && slot.ch[0] !== '_') { G.cards.push({ ch: slot.ch, tier: res.after }); toast(`${t.cardUp[res.after]} : ${slot.ch}`); snd.star(); }
+    if (G.rafale && G.rafale.live) return rafaleLetter(slot);
+    if (it.type === 'glyph') {
+      const stars = pad.slots.map((s) => s.star);
+      setPips(pad.slots.length, i + 1, stars);
+      const fam = familyOf(slot.ch);
+      coachSay(slot.star ? pickOne(t.praiseStar) : fam && FAMILIES[fam].praise && Math.random() < 0.5 ? FAMILIES[fam].praise[lang] : pickOne(t.praise));
+      const nx = pad.slots[i + 1];
+      if (nx) later(() => {
+        if (!G.on || G.item !== it || pad.cur !== i + 1) return;
+        const hide = nx.mode === 'memo' && slot.mode === 'memo' && !nx.peeked; // look, cover, write from memory
+        $('model').classList.toggle('gone', hide);
+        coachSay(lineFor(nx, slot.mode !== nx.mode, it));
+      }, 650);
+    } else {
+      const total = pad.slots.length;
+      setModelText(it.text, it.emoji, i + 1);
+      $('stepLabel').textContent = `${it.bonus ? t.extraTime + ' · ' : ''}${i + 1} / ${total}`;
+    }
+  };
+  pad.on.done = (slots) => {
+    if (G.rafale && G.rafale.live) return;
+    const it = G.item;
+    if (it.type !== 'glyph') store.wroteText(it.text);
+    store.save();
+    const prec = slots.reduce((a, s) => a + (s.precision || 0), 0) / slots.length;
+    const memos = slots.filter((s) => s.mode === 'memo').length;
+    if (it.type === 'glyph' && memos >= 2 && slots.length >= 2) {
+      G.phase = 'pick';
+      coachSay(t.pickBest, true); $('model').classList.remove('gone');
+      pad.askPick();
+      const bestI = slots.reduce((b, s, i) => (s.precision > slots[b].precision ? i : b), 0);
+      const go = () => { if (G.phase !== 'pick') return; G.phase = 'write'; kick(prec); };
+      const tm = later(go, 7000);
+      pad.on.pick = (i) => { cancel(tm); coachSay(i === bestI ? t.pickSame : t.pickOk); later(go, 900); };
+    } else later(() => kick(prec), it.type === 'glyph' ? 450 : 700);
+  };
+}
+
+// ---- the penalty
+function chooseStyle(prec, golden) {
+  const great = ['lucarne', 'barre', 'enroule', 'canon'], good = ['ras', 'panenka', 'pont', 'lucarne', 'enroule'];
+  let pool = golden ? ['lucarne', 'barre'] : prec >= 0.78 ? great : good;
+  pool = pool.filter((s) => s !== G.lastStyle);
+  const style = pickOne(pool); G.lastStyle = style; return style;
+}
+
+function kick(prec = 0.6, { golden = false, fast = false, then = null } = {}) {
+  if (!G.on) return;
+  G.phase = 'kick'; G.canSkip = false; G.afterKick = then;
+  pad.end();
+  $('hud').classList.add('kicking');
+  const style = chooseStyle(prec, golden), side = Math.random() < 0.5 ? -1 : 1;
+  const shoot = () => {
+    if (!G.on || G.phase !== 'kick') return;
+    stadium.kick({
+      style, side, hold: fast ? 0.7 : 2.7, fast,
+      onStrike: () => snd.kick(),
+      onBar: () => snd.bar(),
+      onGoal: () => {
+        snd.net(); if (fast) snd.crowd(1.2, 0.22); else snd.goal();
+        G.goals++; store.goal();
+        $('hudA').textContent = G.goals; const sp = document.querySelector('.scorepill'); sp.classList.remove('bump'); void sp.offsetWidth; sp.classList.add('bump');
+        stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: G.goals, b: 0, note: '' });
+        if (!fast) banner(golden ? t.goldenGoal : t.goal, t.shots[style]);
+        later(() => { G.canSkip = true; }, 500);
+      },
+      onEnd: () => endKick(),
+    });
+  };
+  if (fast) { stadium.ballPlace(0, FIELD.spotZ); stadium.snapShot(stadium.kickShot()); shoot(); return; }
+  if (G.goals === 0 || golden) snd.whistle(); else snd.murmur();
+  stadium.ball.visible = true;
+  if (stadium.ballPos.z < 9.5) stadium.ballPlace(0, FIELD.baseZ - 1); // the ball was parked: bring it from the strip
+  stadium.ballHop(0, FIELD.spotZ, reduced ? 0.3 : 0.8, 1.6);
+  stadium.goTo(stadium.kickShot(), reduced ? 0.2 : 1.05, { lift: 1.2, done: shoot });
+}
+
+function endKick() {
+  if (!G.on || G.phase !== 'kick') return;
+  G.phase = 'after'; G.canSkip = false; G.glide = true;
+  hideBanner();
+  stadium.endKick('write');
+  stadium.chalkFadeTo(0);
+  store.save();
+  const then = G.afterKick; G.afterKick = null;
+  if (then) return then();
+  G.i++;
+  later(nextItem, 200); // let the chalk fade before the next line
+}
+
+// ---- warm-up, paper mission, final whistle
+function warmUp() {
+  const faces = ['👐', '✊', '🤏'];
+  let step = 0, done = false;
+  const hands = el('div', { class: 'hands', 'aria-hidden': 'true', text: faces[0] }), line = el('p', { text: t.warm[0] }), bar = el('i');
+  const finish = () => { if (done) return; done = true; closeCard(); snd.whistle(); G.i++; nextItem(); };
+  card(el('h2', { text: t.warmTitle }), hands, line, el('div', { class: 'ring' }, bar), el('p', { class: 'tip', text: t.warmPosture }), el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.ready, onclick: () => { snd.tap(); finish(); } })));
+  snd.say(t.warm[0], lang);
+  const adv = () => {
+    if (done || !G.on) return;
+    step++;
+    bar.style.width = Math.min(100, (step / 3) * 100) + '%';
+    if (step >= 3) return later(finish, 700);
+    hands.textContent = faces[step]; line.textContent = t.warm[step]; snd.say(t.warm[step], lang);
+    later(adv, 6000);
+  };
+  later(adv, 6000);
+}
+
+function paperMission(it) {
+  const pl = store.pl;
+  const big = el('div', { class: 'modelbig' });
+  let text;
+  if (it.glyphs && it.glyphs.length) {
+    for (const ch of it.glyphs) big.append(glyphCanvas(ch, { size: it.glyphs.length > 2 ? 104 : 132, numbers: true }));
+    text = it.glyphs[0][0] === '_' ? t.paperMove : it.glyphs.length > 1 ? t.paperGlyphs : t.paperGlyph;
+  } else if (it.sentence) {
+    const s = [...G.items].reverse().find((x) => x.type === 'sentence');
+    big.append(el('div', { class: 'txt', text: s ? s.text : (lang === 'en' ? 'I can write.' : 'Je sais écrire.') }));
+    text = t.paperSentence;
+  } else {
+    const ws = G.items.filter((x) => x.type === 'word').slice(0, 4).map((x) => x.text);
+    big.append(el('div', { class: 'txt', text: ws.length ? ws.join('   ') : (pl.name || 'ami') }));
+    text = t.paperWords;
+  }
+  card(el('h2', { text: t.paperTitle }), big, el('p', { text }), el('p', { class: 'tip', text: pickOne(t.paperTips) }), el('div', { class: 'actions' },
+    el('button', { class: 'btn', text: t.paperDone, onclick: () => { snd.tap(); closeCard(); stadium.chalkHide(); pad.end(); kick(1, { golden: true }); } }),
+    el('button', { class: 'btn ghost small', text: t.paperSkip, onclick: () => { snd.tap(); closeCard(); G.i++; nextItem(); } })));
+  snd.say(text, lang);
+}
+
+function finalWhistle(it) {
+  const pl = store.pl, secs = (performance.now() - G.t0) / 1000;
+  snd.whistle(true); later(() => snd.fanfare(), 500);
+  stadium.cheer(1); stadium.confetti();
+  stadium.mode = 'orbit'; pad.end(); stadium.chalkHide(); stadium.ball.visible = true; stadium.ballPlace(0, FIELD.spotZ);
+  $('hud').hidden = true;
+  store.playedSecs(secs);
+  store.finishMatch(G.w, G.d, G.goals);
+  const trio = el('div', { class: 'trio' },
+    el('div', { class: 'stat' }, el('b', { text: G.goals }), el('span', { text: t.finalGoals })),
+    el('div', { class: 'stat' }, el('b', { text: G.letters }), el('span', { text: t.finalLetters })),
+    el('div', { class: 'stat' }, el('b', { text: Math.max(1, Math.round(secs / 60)) }), el('span', { text: t.finalMinutes })));
+  const uniq = []; for (const c of G.cards) { const o = uniq.find((u) => u.ch === c.ch); if (o) o.tier = Math.max(o.tier, c.tier); else uniq.push({ ...c }); }
+  const cards = uniq.length ? [el('p', { style: 'font-weight:700', text: t.newCards }), el('div', { class: 'newcards' }, uniq.slice(0, 8).map((c) => { const d = el('div', { class: 'lcard t' + c.tier }); d.append(glyphCanvas(c.ch, { size: 66, lines: false, color: c.tier >= 4 ? '#ffd23f' : '#fbfdf6' })); return d; }))] : [];
+  const over = G;
+  G = { on: false };
+  card(it.trophy ? el('div', { class: 'trophy', 'aria-hidden': 'true', text: '🏆' }) : null,
+    el('h2', { text: it.trophy ? t.finalTrophy : t.finalTitle }),
+    el('div', { class: 'big' }, String(over.goals), el('i', { text: '–' }), '0'),
+    el('p', { text: it.trophy ? t.finalTrophyText : it.beaten ? t.finalBeaten.replace('{name}', keeperName(over.w)) : `${t.finalWin} !` }),
+    trio, cards,
+    el('p', { class: 'tip', text: t.finalTomorrow }),
+    el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } })));
+}
+
+// ---- rapid fire: as many letters as possible, each one becomes a shot
+function rafaleIntro(it) {
+  const best = store.pl.stats.rafale || 0;
+  card(el('h2', { text: t.rafaleTitle }), el('div', { class: 'hands', 'aria-hidden': 'true', text: '⚡' }), el('p', { text: t.rafaleText }), best ? el('p', { class: 'tip', text: t.rafaleBest.replace('{n}', best) }) : null,
+    el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.go, onclick: () => { snd.tap(); closeCard(); rafaleStart(it); } })));
+  snd.say(t.rafaleText, lang);
+}
+function rafaleStart(it) {
+  G.rafale = { live: true, left: it.secs, total: it.secs, n: 0, chars: it.chars.length ? it.chars : ['l', 'i', 't'], k: 0, over: false, paused: false };
+  $('timebar').hidden = false; $('timebar').firstElementChild.style.transform = 'scaleX(1)';
+  setPips(0); $('stepLabel').textContent = '0';
+  snd.whistle();
+  rafaleNext();
+}
+function rafaleNext() {
+  const R = G.rafale, ch = R.chars[R.k % R.chars.length]; R.k++;
+  pad.begin([ch], 'memo', { spread: true, glide: G.glide, glideTime: 0.5 }); G.glide = false;
+  setModelGlyph(ch); coachSay(cue(ch, lang));
+}
+function rafaleLetter() {
+  const R = G.rafale; R.n++;
+  $('stepLabel').textContent = String(R.n);
+  if (R.over) return rafaleEnd();
+  later(() => { if (G.on && G.rafale && G.rafale.live) rafaleNext(); }, 140);
+}
+function rafaleTick(dt) {
+  const R = G.rafale; if (R.paused || R.over) return;
+  R.left -= dt;
+  $('timebar').firstElementChild.style.transform = `scaleX(${Math.max(0, R.left / R.total)})`;
+  if (R.left <= 0) { R.over = true; snd.whistle(true); const s = pad.slot; if (!s || !s.tracer || (s.tracer.si === 0 && s.tracer.k === 0)) rafaleEnd(); else later(() => { if (G.rafale && G.rafale.live) rafaleEnd(); }, 5000); }
+}
+function rafaleEnd() {
+  const R = G.rafale; if (!R || !R.live) return;
+  R.live = false; $('timebar').hidden = true; pad.end(); stadium.chalkHide();
+  const n = R.n, pl = store.pl, record = n > (pl.stats.rafale || 0) && n > 0;
+  if (record) pl.stats.rafale = n;
+  store.save();
+  if (!n) { G.rafale = null; G.i++; return nextItem(); }
+  banner(t.rafaleEnd.replace('{n}', n), record ? t.rafaleRecord : '');
+  let left = Math.min(n, 6), extra = n - left;
+  const one = () => {
+    if (!G.on) return;
+    if (left <= 0) { G.goals += extra; store.pl.stats.goals += extra; $('hudA').textContent = G.goals; stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: G.goals, b: 0, note: '' }); hideBanner(); G.rafale = null; G.phase = 'after'; G.i++; return nextItem(); }
+    left--;
+    kick(0.9, { fast: true, then: one });
+  };
+  later(one, 900);
+}
+
+// ------------------------------------------------------------------ go
+window.CrayonDor = { store, get stadium() { return stadium; }, get pad() { return pad; }, get G() { return G; }, tick, run, loop, startMatch, startPractice, nextItem, kick, endKick, setLang, renderHome, snd };
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ t: store.s.t }));
+if (hot && hot.ready) { hot.ready(() => boot()); setTimeout(boot, 2500); } else boot();

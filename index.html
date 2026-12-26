@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Crayon d’Or</title>
+<meta name="claude:search" content="Crayon d’Or est un jeu de football en 3D pour apprendre à écrire les lettres en script. L’enfant trace des lettres, des mots puis des phrases au doigt ou au stylet sur la pelouse vue du ciel ; chaque série réussie déclenche un penalty qui finit toujours en but. Un programme de 16 semaines, 15 minutes par jour, avec un coin des parents. Handwriting practice game, letter tracing, print script, soccer penalty, kids, écriture.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Titan+One&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="ink" aria-label="Zone d’écriture"></canvas>
+
+<div id="hud" class="hud" hidden>
+  <div class="topbar">
+    <button id="btnHome" class="round" aria-label="Accueil"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M6 10v9h4.5v-5h3v5H18v-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="scorepill" aria-live="polite"><span id="hudHome" class="team">TOI</span><b id="hudA">0</b><i>–</i><b id="hudB">0</b><span id="hudAway" class="team">OURS</span></div>
+    <button id="btnSound" class="round" aria-label="Son"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z" fill="currentColor"/><path id="sndWaves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+  <div id="coach" class="coach">
+    <svg class="coach-face" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="30" fill="#14264d" stroke="#ffd23f" stroke-width="3"/>
+      <g transform="rotate(18 32 32)"><rect x="23" y="9" width="18" height="9" rx="3" fill="#ff8fab"/><rect x="23" y="17" width="18" height="4" fill="#c9d1d9"/><rect x="23" y="21" width="18" height="24" fill="#ffd23f"/><path d="M23 45h18l-9 14z" fill="#f1d3a7"/><path d="M29.2 53.5h5.6L32 59z" fill="#22252e"/>
+      <circle cx="28" cy="29" r="2.6" fill="#14264d"/><circle cx="36" cy="29" r="2.6" fill="#14264d"/><path d="M27 35.5q5 4.5 10 0" fill="none" stroke="#14264d" stroke-width="2.2" stroke-linecap="round"/></g>
+    </svg>
+    <div class="coach-body"><div id="coachLine" class="coach-line"></div><div id="model" class="model"></div></div>
+    <button id="btnShow" class="eye" aria-label="Montre-moi"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg><span id="btnShowLabel">Montre-moi</span></button>
+  </div>
+  <div id="bottom" class="bottombar"><div id="pips" class="pips"></div><div id="stepLabel" class="steplabel"></div></div>
+  <div id="timebar" class="timebar" hidden><i></i></div>
+</div>
+
+<div id="banner" class="banner" hidden><div id="bannerBig" class="banner-big"></div><div id="bannerSub" class="banner-sub"></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<main id="screens">
+  <section id="home" class="screen on">
+    <button id="langSwitch" class="langswitch" aria-label="Langue / Language"><span data-l="fr">FR</span><span data-l="en">EN</span></button>
+    <header class="logo">
+      <h1 id="homeTitle">Crayon d’Or</h1>
+      <p id="homeTag">Écris comme un champion</p>
+    </header>
+    <div class="sheet">
+      <div id="players" class="players"></div>
+      <button id="cta" class="cta"><span class="cta-main" id="ctaMain">Match du jour</span><span class="cta-sub" id="ctaSub">Semaine 1 · Jour 1</span><span class="cta-new" id="ctaNew"></span></button>
+      <nav class="navrow">
+        <button id="navSeason" class="nav">La saison</button>
+        <button id="navAlbum" class="nav">Mes lettres</button>
+        <button id="navParents" class="nav">Parents</button>
+      </nav>
+    </div>
+  </section>
+  <section id="panel" class="screen"><div class="panel"><header class="panel-head"><button id="panelBack" class="round" aria-label="Retour"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2 id="panelTitle"></h2><span class="panel-right" id="panelRight"></span></header><div id="panelBody" class="panel-body"></div></div></section>
+  <section id="card" class="screen"><div id="cardBox" class="cardbox"></div></section>
+</main>
+
+<div id="fatal" class="fatal" hidden></div>
+<script>
+  // if the 3D library cannot be fetched, say so instead of leaving an empty stadium
+  setTimeout(function () { if (!window.__booted) { var f = document.getElementById('fatal'); f.textContent = 'Le stade n’a pas pu se charger. Vérifie la connexion puis recharge la page. / The stadium could not load. Check the connection, then reload.'; f.hidden = false; } }, 15000);
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
