@@ -3,6 +3,7 @@
 // and gives more help (never a "wrong") whenever a try does not work.
 import { glyph, layout, LETTER_GAP } from './letters.js';
 import { Tracer } from './tracer.js';
+import { pen } from './sheet.js';
 import { FIELD } from './stadium.js';
 
 const TAU = Math.PI * 2;
@@ -78,7 +79,8 @@ export class Pad {
     if (!s) return;
     const stripH = FIELD.stripTop - FIELD.stripBottom;
     const lineW = this.width + 1.7;
-    let px = Math.min(pad.h / stripH, this.maxPx, pad.w / 2.9);
+    const maxPx = pen.on ? Math.max(this.minPx, this.maxPx * 0.72) : this.maxPx; // a stylus writes closer to real size
+    let px = Math.min(pad.h / stripH, maxPx, pad.w / 2.9);
     let cx;
     const fit = pad.w / lineW;
     if (lineW * px <= pad.w) cx = 0;                                   // the whole line fits
@@ -104,7 +106,13 @@ export class Pad {
   }
 
   down(e) {
-    if (!this.active || (this.pointer !== null)) return;
+    pen.see(e);
+    if (!this.active || pen.palm(e)) return;
+    if (this.pointer !== null) { // a palm touched the screen just before the stylus: the stylus takes over
+      if (e.pointerType !== 'pen' || this.ptype === 'pen') return;
+      const s0 = this.slot; if (s0 && this.sess && s0.tracer.si === this.sess.si0) { s0.tracer.k = this.sess.k0; s0.tracer.active = false; if (this.sess.ok) s0.ink.pop(); }
+      this.scratch = this.scratch.filter((x) => !x.held); this.pointer = null;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     this.on.touch && this.on.touch();
@@ -114,7 +122,7 @@ export class Pad {
     if (this.t < this.lockUntil) return;
     const s = this.slot; if (!s || s.done) return;
     if (this.demo) this.stopDemo();
-    this.pointer = e.pointerId;
+    this.pointer = e.pointerId; this.ptype = e.pointerType;
     try { this.cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     const tr = s.tracer, local = { x: p.x - s.x, y: p.y };
     const res = tr.down(local, performance.now());

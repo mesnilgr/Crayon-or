@@ -28,11 +28,12 @@
     <div class="coach-body"><div id="coachLine" class="coach-line"></div><div id="model" class="model"></div></div>
     <button id="btnShow" class="eye" aria-label="Montre-moi"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg><span id="btnShowLabel">Montre-moi</span></button>
   </div>
-  <div id="bottom" class="bottombar"><div id="pips" class="pips"></div><div id="stepLabel" class="steplabel"></div></div>
+  <div id="bottom" class="bottombar"><div id="pips" class="pips"></div><div id="chain" class="chain"></div><div id="stepLabel" class="steplabel"></div></div>
   <div id="timebar" class="timebar" hidden><i></i></div>
 </div>
 
 <div id="banner" class="banner" hidden><div id="bannerBig" class="banner-big"></div><div id="bannerSub" class="banner-sub"></div></div>
+<div id="movecap" class="movecap" hidden></div>
 <div id="toast" class="toast" hidden></div>
 
 <main id="screens">
@@ -53,6 +54,11 @@
     </div>
   </section>
   <section id="panel" class="screen"><div class="panel"><header class="panel-head"><button id="panelBack" class="round" aria-label="Retour"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2 id="panelTitle"></h2><span class="panel-right" id="panelRight"></span></header><div id="panelBody" class="panel-body"></div></div></section>
+  <section id="sheet" class="screen"><div class="sheetbox">
+    <header class="sheethead"><div id="sheetModel" class="sheetmodel"></div><p id="sheetPlan"></p><button id="sheetHear" class="btn small"></button></header>
+    <canvas id="sheetInk"></canvas>
+    <footer class="sheetfoot"><button id="sheetUndo" class="btn small ghost"></button><button id="sheetClear" class="btn small ghost"></button><button id="sheetDone" class="btn"></button></footer>
+  </div></section>
   <section id="card" class="screen"><div id="cardBox" class="cardbox"></div></section>
 </main>
 

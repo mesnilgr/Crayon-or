@@ -11,7 +11,7 @@ export const SKINS = ['#f2c39b', '#e0a878', '#c68642', '#8d5524', '#ffdbac'];
 export function newPlayer(i = 0) {
   return {
     id: 'p' + Date.now().toString(36) + i, name: '', num: [10, 7, 9, 11][i % 4], shirt: SHIRTS[i % SHIRTS.length], hair: HAIRS[i % HAIRS.length], skin: SKINS[i % SKINS.length],
-    hand: 'R', pace: 1, reps: 3,
+    hand: 'R', pace: 1, reps: 3, paper: 3,
     pos: { w: 0, d: 0 },   // next match of the season
     done: {},              // 'w-d' -> { goals, t }
     g: {},                 // glyph -> { l: level 0..4, n: times written, m: days written from memory, last: day number, sp: best speed }

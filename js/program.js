@@ -321,3 +321,38 @@ export function practiceItem(pl, target) {
 }
 
 export const ALL_GLYPHS = { lower: LOWER, upper: UPPER, digits: DIGITS };
+
+/**
+ * Spread paper missions through a match. n = how many in all (1 to 3); the last one is the photo mission.
+ * Each one uses what was just written on screen: new letters five times, then three sizes, then a dictation.
+ */
+export function withPaper(items, n, fresh = []) {
+  const out = items.slice(), isWork = (it) => ['glyph', 'word', 'sentence'].includes(it.type);
+  const gest = (c) => c[0] === '_';
+  const about = (list) => {
+    const glyphs = [...new Set(list.filter((x) => x.type === 'glyph' && !x.warmup).map((x) => x.ch))];
+    const news = glyphs.filter((c) => fresh.includes(c));
+    return { news, glyphs: (news.length ? news : glyphs).slice(-2), texts: list.filter((x) => x.type === 'word' || x.type === 'sentence').map((x) => x.text) };
+  };
+  if (!out.some((it) => it.type === 'paper')) { // match days had none
+    const a = about(out), end = out.findIndex((it) => it.type === 'final');
+    const p = out.some((x) => x.type === 'sentence') ? { type: 'paper', sentence: true } : a.texts.length ? { type: 'paper', words: true } : { type: 'paper', glyphs: a.glyphs.length ? a.glyphs : ['_poteau'] };
+    out.splice(end < 0 ? out.length : end, 0, p);
+  }
+  const work = out.map((it, i) => (isWork(it) ? i : -1)).filter((i) => i >= 0), mids = Math.max(0, Math.min(n, 3) - 1);
+  if (work.length < 3) return out;
+  const put = [];
+  for (let k = 0; k < mids; k++) {
+    const at = work[Math.min(work.length - 1, Math.round((work.length * (k + 1)) / (mids + 1)))]; // before this item
+    const a = about(out.slice(k ? put[k - 1].at : 0, at)), all = about(out.slice(0, at));
+    const glyphs = a.glyphs.length ? a.glyphs : all.glyphs;
+    let m;
+    if (k === 0) m = a.texts.length && !a.news.length ? { mission: 'copy', text: a.texts[a.texts.length - 1] } : { mission: a.news.length ? 'five' : 'sizes', glyphs };
+    else if (a.texts.length) m = { mission: 'dictation', text: a.texts.filter((x) => x.length < 14)[0] || a.texts[0] };
+    else m = { mission: glyphs.some(gest) ? 'sizes' : 'dictation', glyphs: glyphs.slice(0, 1) };
+    if (!m.text && !(m.glyphs && m.glyphs.length)) continue;
+    put.push({ at, item: { type: 'paper', mid: true, ...m } });
+  }
+  for (const p of put.reverse()) out.splice(p.at, 0, p.item);
+  return out;
+}

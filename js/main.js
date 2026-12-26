@@ -1,10 +1,12 @@
 // main.js — the match itself: screens, the order of play, goals, saving.
 import { Stadium, FIELD, SHOTS, KEEPERS } from './stadium.js';
+import { planAttack } from './attack.js';
 import { Pad } from './pad.js';
+import { Sheet, pen } from './sheet.js';
 import { Sound } from './audio.js';
 import { Store, newPlayer, SHIRTS } from './store.js';
 import { T, PARENTS, SOURCES } from './i18n.js';
-import { WEEKS, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
+import { WEEKS, withPaper, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
 import { shrink, photoFile, savePhoto, deletePhoto, listPhotos, deletePlayerPhotos } from './photos.js';
 import { glyph, LOWER, UPPER, DIGITS, MOVES, hasGlyph } from './letters.js';
 
@@ -22,7 +24,7 @@ const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion:
 
 const store = new Store();
 const snd = new Sound();
-let stadium, pad;
+let stadium, pad, sheet;
 let lang = store.s.lang;
 let t = T[lang];
 let G = { on: false };
@@ -112,6 +114,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
   stadium.resize(w, h, dpr); pad.resize(w, h, dpr);
   if (G.on) layoutPad();
+  if (sheet && $('sheet').classList.contains('on')) sheet.fit(false);
 }
 function layoutPad() {
   const W = window.innerWidth, H = window.innerHeight;
@@ -319,13 +322,13 @@ function closeCard() { $('card').classList.remove('on'); }
 
 function askReset() {
   card(el('h2', { text: t.resetAsk }), el('div', { class: 'actions' },
-    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; deletePlayerPhotos(old.id).catch(() => {}); store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps }; store.save(); openParents(); } }),
+    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; deletePlayerPhotos(old.id).catch(() => {}); store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps, paper: old.paper || 3 }; store.save(); openParents(); } }),
     el('button', { class: 'btn', text: t.no, onclick: openParents })));
 }
 
 function openPlayer(i) {
   const p = store.s.players[i];
-  const draft = { name: p.name, num: p.num, shirt: p.shirt, hand: p.hand, pace: p.pace, reps: p.reps };
+  const draft = { name: p.name, num: p.num, shirt: p.shirt, hand: p.hand, pace: p.pace, reps: p.reps, paper: p.paper || 3 };
   const render = () => {
     const name = el('input', { type: 'text', id: 'plName', maxlength: '12', value: draft.name, autocomplete: 'off', 'aria-label': t.name });
     name.addEventListener('input', () => { draft.name = name.value; });
@@ -337,6 +340,7 @@ function openPlayer(i) {
       field(t.name, name), field(t.number, num), field(t.shirtColor, sw),
       field(t.hand, seg([['R', t.right], ['L', t.left]], draft.hand, (v) => { draft.hand = v; render(); })),
       field(t.reps, seg([[2, '2'], [3, '3'], [4, '4'], [5, '5']], draft.reps, (v) => { draft.reps = v; render(); })),
+      field(t.papers, seg([[1, '1'], [2, '2'], [3, '3']], draft.paper, (v) => { draft.paper = v; render(); })),
       field(t.pace, seg([[1, t.pace1], [2, t.pace2]], draft.pace, (v) => { draft.pace = v; render(); }, true)),
       el('div', { class: 'actions' },
         el('button', { class: 'btn', text: t.save, onclick: () => { Object.assign(p, draft, { name: draft.name.trim() }); store.save(); applyPlayerLook(); show('home'); renderHome(); } }),
@@ -347,7 +351,7 @@ function openPlayer(i) {
 
 function toast(text, ms = 1900) { const n = $('toast'); n.textContent = text; n.hidden = false; n.style.animation = 'none'; void n.offsetWidth; n.style.animation = ''; clearTimeout(toast.id); toast.id = setTimeout(() => { n.hidden = true; }, ms); }
 function banner(big, sub = '') { $('bannerBig').textContent = big; $('bannerSub').textContent = sub; const b = $('banner'); b.hidden = false; b.style.display = 'none'; void b.offsetWidth; b.style.display = ''; }
-function hideBanner() { $('banner').hidden = true; }
+function hideBanner() { $('movecap').hidden = true; $('banner').hidden = true; }
 
 // ------------------------------------------------------------------ the match
 function composeSession(pl, w, d) {
@@ -361,7 +365,8 @@ function composeSession(pl, w, d) {
     const paper = papers.length ? { ...papers[0], glyphs: papers.flatMap((p) => p.glyphs || []).slice(0, 4) } : null;
     items = [...items.filter((it) => !['paper', 'final'].includes(it.type)), ...b.filter((it) => it.type !== 'paper'), ...(paper ? [paper] : []), ...tail];
   }
-  return items;
+  const days = daysOf(w, lang);
+  return withPaper(items, pl.paper || 3, [...days[d].new, ...((pl.pace || 1) > 1 && days[d + 1] ? days[d + 1].new : [])]);
 }
 
 function startMatch(w, d) {
@@ -418,19 +423,19 @@ function nextItem() {
   if (!it) { if (G.free) { leaveMatch(); openAlbum(); } else leaveMatch(); return; }
   const mins = (performance.now() - G.t0) / 60000;
   if (!G.free) {
-    const closing = it.type === 'paper' || it.type === 'final';
+    const closing = (it.type === 'paper' && !it.mid) || it.type === 'final';
     if (closing && mins < 10.5 && G.bonus < 6) { // extra time for quick children
       const b = bonusItem(store.pl, G.w, G.d, lang, G.used);
       if (b) { G.items.splice(G.i, 0, b); G.bonus++; it = b; if (G.bonus === 1) toast(t.extraTime, 2200); }
     } else if (!closing && mins > 15) { // long enough for today: straight to the mission and the whistle
-      while (G.items[G.i] && !['paper', 'final'].includes(G.items[G.i].type)) G.i++;
+      while (G.items[G.i] && (G.items[G.i].mid || !['paper', 'final'].includes(G.items[G.i].type))) G.i++;
       it = G.items[G.i];
     }
   }
   G.item = it; G.phase = 'write'; G.canSkip = false;
   $('hud').classList.remove('kicking'); $('timebar').hidden = true;
   if (it.type === 'warm') return warmUp();
-  if (it.type === 'paper') return paperMission(it);
+  if (it.type === 'paper') return it.mid ? pencilMission(it) : paperMission(it);
   if (it.type === 'final') return finalWhistle(it);
   if (it.type === 'rafale') return rafaleIntro(it);
   if (it.type === 'glyph') return runGlyph(it);
@@ -460,10 +465,18 @@ function lineFor(slot, first, it) {
   return first ? t.memoLine + ' ' + c : t.memoAgain;
 }
 
+/** The attack being built: one chip per move, lit as the letters are written. */
+function newChain(n) { G.attack = planAttack(n); G.gold = []; drawChain(0); }
+function drawChain(done) {
+  const c = $('chain'); c.replaceChildren(); if (!G.attack) return;
+  [...G.attack.moves, G.attack.finish].forEach((k, i) => c.append(el('span', { class: 'mv' + (i < done ? ' on' : '') + (G.gold[i] ? ' gold' : ''), text: t.moves[k] })));
+}
+function moveCap(kind) { const n = $('movecap'); n.textContent = t.moves[kind] + ' !'; n.hidden = false; n.style.animation = 'none'; void n.offsetWidth; n.style.animation = ''; }
+
 function runGlyph(it) {
   const reps = it.plan.length;
   stadium.setBoard(Array(reps).fill(it.ch[0] === '_' ? '★' : it.ch).join('   '));
-  setPips(reps);
+  setPips(0); newChain(reps);
   $('stepLabel').textContent = it.bonus ? t.extraTime : it.duel ? `${t.duel} ${it.duel.join(' – ')}` : it.steps ? `${it.step} / ${it.steps}` : '';
   const demo = !!it.fresh || (it.plan[0] === 'guide' && store.level(it.ch) === 0);
   pad.begin(Array(reps).fill(it.ch), it.plan, { spread: true, demo, glide: G.glide, glideTime: reduced ? 0.15 : 0.85 }); G.glide = false;
@@ -474,7 +487,7 @@ function runGlyph(it) {
 function runText(it) {
   const chars = [...it.text].filter((c) => c !== ' ');
   stadium.setBoard(it.text.toUpperCase());
-  setPips(0);
+  setPips(0); newChain(Math.max(3, Math.min(4, chars.length)));
   $('stepLabel').textContent = it.bonus ? t.extraTime : '';
   pad.begin(it.text, it.mode, { spread: false, demo: false, glide: G.glide, glideTime: reduced ? 0.15 : 0.85 }); G.glide = false;
   setModelText(it.text, it.emoji, 0);
@@ -508,8 +521,7 @@ function wirePad() {
     if (res.after > res.before && t.cardUp[res.after] && slot.ch[0] !== '_') { G.cards.push({ ch: slot.ch, tier: res.after }); toast(`${t.cardUp[res.after]} : ${slot.ch}`); snd.star(); }
     if (G.rafale && G.rafale.live) return rafaleLetter(slot);
     if (it.type === 'glyph') {
-      const stars = pad.slots.map((s) => s.star);
-      setPips(pad.slots.length, i + 1, stars);
+      G.gold[i] = slot.star; drawChain(i + 1);
       const fam = familyOf(slot.ch);
       coachSay(slot.star ? pickOne(t.praiseStar) : fam && FAMILIES[fam].praise && Math.random() < 0.5 ? FAMILIES[fam].praise[lang] : pickOne(t.praise));
       const nx = pad.slots[i + 1];
@@ -520,7 +532,8 @@ function wirePad() {
         coachSay(lineFor(nx, slot.mode !== nx.mode, it));
       }, 650);
     } else {
-      const total = pad.slots.length;
+      const total = pad.slots.length, nm = G.attack ? G.attack.moves.length + 1 : 0;
+      drawChain(Math.floor(((i + 1) / total) * nm));
       setModelText(it.text, it.emoji, i + 1);
       $('stepLabel').textContent = `${it.bonus ? t.extraTime + ' · ' : ''}${i + 1} / ${total}`;
     }
@@ -552,24 +565,28 @@ function chooseStyle(prec, golden) {
   const style = pickOne(pool); G.lastStyle = style; return style;
 }
 
-function kick(prec = 0.6, { golden = false, fast = false, then = null } = {}) {
+function kick(prec = 0.6, { golden = false, gold = false, fast = false, then = null } = {}) {
   if (!G.on) return;
   G.phase = 'kick'; G.canSkip = false; G.afterKick = then;
   pad.end();
   $('hud').classList.add('kicking');
-  const style = chooseStyle(prec, golden), side = Math.random() < 0.5 ? -1 : 1;
+  const plan = !golden && !fast ? G.attack : null; G.attack = null;
+  const volley = plan && plan.finish !== 'shot';
+  const style = volley ? pickOne(['lucarne', 'canon', 'ras']) : chooseStyle(prec, golden), side = Math.random() < 0.5 ? -1 : 1;
+  const attack = plan && stadium.setAttack(plan);
   const shoot = () => {
     if (!G.on || G.phase !== 'kick') return;
     stadium.kick({
-      style, side, hold: fast ? 0.7 : 2.7, fast,
-      onStrike: () => snd.kick(),
+      style, side, hold: fast ? 0.7 : plan ? 2.3 : 2.7, fast, attack,
+      onMove: (kind, i) => { moveCap(kind); if (kind !== 'sprint') snd.pass(); if (i && kind !== 'shot') snd.crowd(0.9, 0.12); },
+      onStrike: () => { $('movecap').hidden = true; snd.kick(); },
       onBar: () => snd.bar(),
       onGoal: () => {
         snd.net(); if (fast) snd.crowd(1.2, 0.22); else snd.goal();
         G.goals++; store.goal();
         $('hudA').textContent = G.goals; const sp = document.querySelector('.scorepill'); sp.classList.remove('bump'); void sp.offsetWidth; sp.classList.add('bump');
         stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: G.goals, b: 0, note: '' });
-        if (!fast) banner(golden ? t.goldenGoal : t.goal, t.shots[style]);
+        if (!fast) banner(golden || gold ? t.goldenGoal : t.goal, volley ? t.finishes[plan.finish] : plan && style === 'panenka' ? t.lobbed : t.shots[style]);
         later(() => { G.canSkip = true; }, 500);
       },
       onEnd: () => endKick(),
@@ -579,6 +596,12 @@ function kick(prec = 0.6, { golden = false, fast = false, then = null } = {}) {
   if (G.goals === 0 || golden) snd.whistle(); else snd.murmur();
   stadium.ball.visible = true;
   if (stadium.ballPos.z < 9.5) stadium.ballPlace(0, FIELD.baseZ - 1); // the ball was parked: bring it from the strip
+  if (attack) {
+    const { x, z } = attack.start;
+    stadium.ballHop(x, z, reduced ? 0.3 : 0.75, 1.6);
+    stadium.goTo(stadium.attackShot(x, z), reduced ? 0.2 : 0.95, { lift: 0.6, done: shoot });
+    return;
+  }
   stadium.ballHop(0, FIELD.spotZ, reduced ? 0.3 : 0.8, 1.6);
   stadium.goTo(stadium.kickShot(), reduced ? 0.2 : 1.05, { lift: 1.2, done: shoot });
 }
@@ -629,6 +652,57 @@ function resumePaper() {
   paperMission(G.item);
 }
 
+/** The lined page on the screen. o: { glyphs | text, plan, said, done(src) } */
+function openSheet(o) {
+  if (!sheet) {
+    sheet = new Sheet($('sheetInk'));
+    sheet.onChange = () => { $('sheetDone').disabled = $('sheetUndo').disabled = $('sheetClear').disabled = sheet.empty; };
+    $('sheetUndo').addEventListener('click', () => { snd.tap(); sheet.undo(); });
+    $('sheetClear').addEventListener('click', () => { snd.tap(); sheet.clear(); });
+  }
+  const m = $('sheetModel'); m.replaceChildren();
+  if (!o.said) { if (o.glyphs) for (const c of o.glyphs) m.append(glyphCanvas(c, { size: 84, numbers: true })); else m.append(el('div', { class: 'txt', text: o.text })); }
+  $('sheetPlan').textContent = t.sheetPlan[o.plan]; $('sheetUndo').textContent = t.sheetUndo; $('sheetClear').textContent = t.sheetClear; $('sheetDone').textContent = t.paperDone;
+  $('sheetHear').hidden = !o.said; $('sheetHear').textContent = t.listen; $('sheetHear').onclick = () => snd.say(o.said, lang);
+  $('sheetDone').onclick = () => { if (sheet.empty) return; snd.tap(); const src = sheet.image(); $('sheet').classList.remove('on'); o.done(src); };
+  show('sheet');
+  const big = Math.min(window.innerWidth, window.innerHeight) > 600, u = Math.round((big ? 44 : 32) - Math.min(G.w || 0, 15) * (big ? 1.1 : 0.4)); // smaller and smaller through the season
+  sheet.open(o.plan === 'sizes' ? [u * 2, Math.round(u * 1.2), Math.round(u * 0.7)] : [u]);
+  sheet.onChange();
+  if (o.said) snd.say(o.said, lang);
+}
+const newPage = (label, src) => ({ id: store.pl.id + '-' + Date.now(), player: store.pl.id, t: Date.now(), w: G.w, d: G.d, label, src, star: null });
+const keepPage = (p) => savePhoto(p).catch(() => toast(t.paperNoSave, 3500));
+
+/** Pencil missions in the middle of a match. No photo here: finishing one opens a long attack. */
+function pencilMission(it) {
+  const canSpeak = snd.on && snd.voiceOn && (snd.tts || window.speechSynthesis);
+  const mission = it.mission === 'dictation' && !canSpeak ? (it.text ? 'copy' : 'five') : it.mission;
+  const ch = it.glyphs && it.glyphs[0], low = ch && ch.toLowerCase();
+  const said = it.text || (/[0-9]/.test(ch) ? t.sayDigit : ch !== low ? t.sayCapital : t.sayLetter).replace('{c}', low);
+  const model = () => { const b = el('div', { class: 'modelbig' }); if (it.text) b.append(el('div', { class: 'txt', text: it.text })); else for (const c of it.glyphs) b.append(glyphCanvas(c, { size: 132, numbers: true })); return b; };
+  const done = () => { snd.tap(); closeCard(); stadium.chalkHide(); pad.end(); G.attack = planAttack(5); kick(1, { gold: true }); };
+  const skip = el('button', { class: 'btn ghost small', text: t.paperSkip, onclick: () => { snd.tap(); closeCard(); G.i++; nextItem(); } });
+  const ok = el('button', { class: pen.on ? 'btn ghost small' : 'btn', text: t.onPaper, onclick: done });
+  const label = it.text || it.glyphs.map((c) => (c[0] === '_' ? t.tabs.moves : c)).join('  ');
+  const screen = el('button', { class: pen.on ? 'btn' : 'btn ghost small', text: t.onScreen, onclick: () => { snd.tap(); openSheet({ glyphs: it.glyphs, text: it.text, plan: mission, said: mission === 'dictation' ? said : '', done: (src) => {
+    keepPage(newPage(label, src));
+    if (mission !== 'dictation') return done();
+    card(el('h2', { text: t.midTitle.dictation }), el('div', { class: 'photo' }, el('img', { src, alt: label })), model(), el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.next, onclick: done })));
+  } }); } });
+  const both = pen.on ? [screen, ok] : [ok, screen];
+  if (mission !== 'dictation') {
+    card(el('h2', { text: t.midTitle[mission] }), model(), el('p', { text: t.midText[mission] }), el('p', { class: 'tip', text: t.midReward }), el('div', { class: 'actions' }, both, skip));
+    snd.say(t.midText[mission], lang);
+    return;
+  }
+  const hear = () => snd.say(said, lang);
+  card(el('h2', { text: t.midTitle.dictation }), el('div', { class: 'modelbig' }, el('div', { class: 'txt', style: 'font-family:var(--display);font-size:64px;color:var(--gold)', text: '?' })), el('p', { text: t.midText.dictation }), el('p', { class: 'tip', text: t.midReward }), el('div', { class: 'actions' },
+    pen.on ? screen : null, el('button', { class: pen.on ? 'btn ghost small' : 'btn', text: t.listen, onclick: hear }), pen.on ? null : screen,
+    el('button', { class: 'btn ghost small', text: t.reveal, onclick: () => { snd.tap(); card(el('h2', { text: t.midTitle.dictation }), model(), el('p', { text: t.compare }), el('div', { class: 'actions' }, ok)); } }), skip));
+  hear();
+}
+
 function paperMission(it) {
   const pl = store.pl, match = G;
   let label = '';
@@ -660,7 +734,7 @@ function paperMission(it) {
     if (live()) starPhoto({ id: pl.id + '-' + Date.now(), player: pl.id, t: Date.now(), w: G.w, d: G.d, label, src, star: null });
   });
   // the child judges the page: tap the best letter, then shoot
-  const starPhoto = (photo) => {
+  const starPhoto = (photo, onScreen = false) => {
     const view = photoView(photo), ask = el('p', { style: 'font-weight:700', text: t.paperStar });
     const img = view.querySelector('img');
     view.addEventListener('click', (e) => {
@@ -672,11 +746,13 @@ function paperMission(it) {
     });
     card(ask, view, file, el('div', { class: 'actions' },
       el('button', { class: 'btn', text: t.paperShoot, onclick: () => { savePhoto(photo).catch(() => toast(t.paperNoSave, 3500)); shoot(); } }),
-      el('button', { class: 'btn ghost small', text: t.paperRetake, onclick: take })));
+      onScreen ? null : el('button', { class: 'btn ghost small', text: t.paperRetake, onclick: take })));
     snd.say(t.paperStar, lang);
   };
+  const words = !(it.glyphs && it.glyphs.length);
+  const screen = el('button', { class: pen.on ? 'btn' : 'btn ghost small', text: t.onScreen, onclick: () => { snd.tap(); openSheet({ glyphs: words ? null : it.glyphs, text: label, plan: 'free', done: (src) => starPhoto(newPage(label, src), true) }); } });
   card(el('h2', { text: t.paperTitle }), big, el('p', { text }), el('p', { class: 'tip', text: pickOne(t.paperTips) }), file, el('div', { class: 'actions' },
-    el('button', { class: 'btn', text: t.paperPhoto, onclick: take }),
+    pen.on ? screen : null, el('button', { class: pen.on ? 'btn ghost small' : 'btn', text: t.paperPhoto, onclick: take }), pen.on ? null : screen,
     el('button', { class: 'btn ghost small', text: t.paperNoPhoto, onclick: shoot }),
     el('button', { class: 'btn ghost small', text: t.paperSkip, onclick: () => { dropMatch(); snd.tap(); closeCard(); G.i++; nextItem(); } })));
   snd.say(text, lang);
@@ -717,7 +793,7 @@ function rafaleIntro(it) {
 function rafaleStart(it) {
   G.rafale = { live: true, left: it.secs, total: it.secs, n: 0, chars: it.chars.length ? it.chars : ['l', 'i', 't'], k: 0, over: false, paused: false };
   $('timebar').hidden = false; $('timebar').firstElementChild.style.transform = 'scaleX(1)';
-  setPips(0); $('stepLabel').textContent = '0';
+  setPips(0); G.attack = null; drawChain(0); $('stepLabel').textContent = '0';
   snd.whistle();
   rafaleNext();
 }

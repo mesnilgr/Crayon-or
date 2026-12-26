@@ -57,6 +57,7 @@ export class Sound {
     if (!long) { for (const f of [2350, 2520]) this.tone(f, t + 0.22, 0.28, { type: 'square', vol: 0.05 }); this.noise(t + 0.22, 0.28, { vol: 0.07, freq: 2500, q: 6 }); }
   }
   kick() { const t = this.now; this.tone(170, t, 0.2, { vol: 0.7, to: 45 }); this.noise(t, 0.07, { vol: 0.35, freq: 900, q: 0.5 }); }
+  pass() { const t = this.now; this.tone(210, t, 0.12, { vol: 0.35, to: 70 }); this.noise(t, 0.05, { vol: 0.16, freq: 1100, q: 0.5 }); }
   net() { const t = this.now; this.noise(t, 0.5, { vol: 0.3, freq: 3800, q: 0.6, to: 700 }); this.tone(110, t, 0.25, { vol: 0.2, to: 60 }); }
   bar() { const t = this.now; for (const f of [820, 1237, 1710, 2450]) this.tone(f, t, 0.7, { type: 'sine', vol: 0.12 }); }
   crowd(dur = 3.2, vol = 0.34) {

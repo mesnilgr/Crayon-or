@@ -2,6 +2,8 @@
 // cameras and the penalty kick itself. The caller owns the frame loop: update(dt) then render().
 import { THREE, TAU, clamp, lerp, smooth, easeInOut, easeOut, rng, canvasTex, DISPLAY_FONT, grassTexture, ballGeometry, Net, Chibi, KEEPERS } from './build3d.js';
 
+import { buildAttack, stepAttack, afterShot, hideTroop } from './attack.js';
+
 /** Field measurements in metres. One letter unit (height of a small letter) = 1 m on the pitch. */
 export const FIELD = { goalW: 5, goalH: 2, spotZ: 7, baseZ: 13.2, ballR: 0.22, stripTop: 2.75, stripBottom: -1.55 };
 
@@ -114,6 +116,8 @@ export class Stadium {
     const lineM = new THREE.MeshStandardMaterial({ color: '#f7f9f3', roughness: 1, envMapIntensity: 0.2 });
     const line = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineM); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.008, z); m.receiveShadow = true; s.add(m); };
     line(0, 0, 70, 0.11); line(-9, 4.6, 0.11, 9.2); line(9, 4.6, 0.11, 9.2); line(0, 9.2, 18.11, 0.11);
+    line(0, 27, 70, 0.11);
+    { const c = new THREE.Mesh(new THREE.RingGeometry(5.94, 6.05, 64), lineM); c.rotation.x = -Math.PI / 2; c.position.set(0, 0.008, 27); s.add(c); }
     line(-4.2, 1.7, 0.11, 3.4); line(4.2, 1.7, 0.11, 3.4); line(0, 3.4, 8.51, 0.11);
     { const spot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), lineM); spot.rotation.x = -Math.PI / 2; spot.position.set(0, 0.008, FIELD.spotZ); s.add(spot); }
     // goal frame
@@ -269,6 +273,7 @@ export class Stadium {
   }
 
   setStriker({ shirt = '#e63946', shorts = '#ffffff', socks = '#e63946', hair = '#4a2c17', skin = '#f2c39b', number = 10, name = '' } = {}) {
+    this.strikerColor = shirt;
     if (this.striker) this.scene.remove(this.striker.root);
     this.striker = new Chibi({ shirt, shorts, socks, hair, skin, boots: '#ffd23f' });
     this.strikerLook = { number, name };
@@ -501,15 +506,31 @@ export class Stadium {
     this.striker.snap({ x: this.kickState.sx, y: 0, z: this.kickState.sz, ry: Math.PI + 0.42, rz: 0, rx: 0.12 });
     this.strikerMode = 'run';
     this.keeperReady(false);
+    if (o.attack) { // build-up play first: the timeline drives everybody until the shot
+      const k = this.kickState;
+      k.phase = 'build'; k.A = o.attack;
+      this.ballPos.copy(this.ball.position.set(k.A.start.x, FIELD.ballR, k.A.start.z));
+    }
+  }
+
+  /** Get the players in place for a build-up. Returns the timeline to give to kick(). */
+  setAttack(plan) {
+    const A = buildAttack(this, plan);
+    this.sun.position.z = 26; this.sun.target.position.z = 17; // move the shadows up the pitch
+    return A;
+  }
+  attackShot(x, z) {
+    const p = this.aspect < 0.85, w = this.aspect > 1.4;
+    return { pos: [x * 0.82 + 0.8, p ? 4.2 : 3.3, z + (p ? 6.9 : 6.6)], look: [x * 0.88, 0.5, z - 3.2], fov: p ? 58 : w ? 42 : 48 };
   }
 
   ballAt(u, k) {
     const { st, side } = k;
-    const r0 = FIELD.ballR;
+    const f = k.from || { x: 0, y: FIELD.ballR, z: FIELD.spotZ };
     return V3(
-      st.tx * side * u + st.curve * side * Math.sin(Math.PI * u),
-      r0 + (st.ty - r0) * u + st.arc * 4 * u * (1 - u),
-      FIELD.spotZ - (FIELD.spotZ + 0.06) * u,
+      f.x + (st.tx * side - f.x) * u + st.curve * side * Math.sin(Math.PI * u),
+      f.y + (st.ty - f.y) * u + st.arc * 4 * u * (1 - u),
+      f.z - (f.z + 0.06) * u,
     );
   }
 
@@ -519,7 +540,14 @@ export class Stadium {
     const RUN = o.fast ? 0.34 : 0.95;
     const S = this.striker, K = this.keeper;
     // --- striker
-    if (k.phase === 'run') {
+    if (k.phase === 'build') {
+      if (stepAttack(this, k.A, k.t, dt, o.onMove)) {
+        k.phase = 'fly'; k.flightT = 0; k.from = k.A.from; k.struck = k.t;
+        k.bx = S.cur.x; k.bz = S.cur.z; k.air = k.A.plan.finish === 'shot' ? 0.22 : 0.42;
+        this.shake = 0.06;
+        o.onStrike && o.onStrike();
+      }
+    } else if (k.phase === 'run') {
       const u = clamp(k.t / RUN, 0, 1), ph = k.t * 15;
       const e = u * u * (3 - 2 * u);
       S.set({ x: lerp(k.sx, -0.3, e), z: lerp(k.sz, 7.42, e), y: Math.abs(Math.sin(ph)) * 0.07, ry: Math.PI + 0.42, rx: 0.16, lLx: Math.sin(ph) * 0.95, lRx: -Math.sin(ph) * 0.95, aLx: -Math.sin(ph) * 0.8, aRx: Math.sin(ph) * 0.8, aLz: -0.25, aRz: 0.25 }, 26);
@@ -532,11 +560,13 @@ export class Stadium {
         o.onStrike && o.onStrike();
       }
     } else if (!k.celebrate) {
-      if (k.t > RUN + 0.22) S.set({ lRx: 0, lLx: 0, rx: 0, y: 0, aLz: -0.3, aRz: 0.3, aLx: 0, aRx: 0, ry: Math.PI }, 9);
+      if (k.A) afterShot(this, k.A, k, dt);
+      if (k.t > (k.A ? k.struck + k.air : RUN + 0.22)) S.set({ lRz: 0, rz: 0, hx: 0, lRx: 0, lLx: 0, rx: 0, y: 0, aLz: -0.3, aRz: 0.3, aLx: 0, aRx: 0, ry: Math.PI }, 9);
     } else {
+      if (k.A) afterShot(this, k.A, k, dt);
       const ct = k.t - k.celebrate, run = clamp(ct / 0.75, 0, 1), ph = ct * 15;
       const jump = run >= 1 ? Math.abs(Math.sin((ct - 0.75) * 7.5)) * 0.36 : Math.abs(Math.sin(ph)) * 0.07;
-      S.set({ x: lerp(-0.3, 0.15, smooth(run)), z: lerp(7.42, 9.0, smooth(run)), y: jump, ry: Math.sin(ct * 3) * 0.25, rx: run < 1 ? 0.12 : 0,
+      S.set({ x: lerp(k.A ? k.bx : -0.3, 0.15, smooth(run)), z: lerp(k.A ? k.bz : 7.42, 9.0, smooth(run)), rz: 0, lRz: 0, hx: 0, y: jump, ry: Math.sin(ct * 3) * 0.25, rx: run < 1 ? 0.12 : 0,
         aLz: -2.7 + Math.sin(ct * 15) * 0.18, aRz: 2.7 - Math.sin(ct * 15) * 0.18, aLx: 0, aRx: 0,
         lLx: run < 1 ? Math.sin(ph) * 0.9 : Math.sin(ct * 15) * 0.2, lRx: run < 1 ? -Math.sin(ph) * 0.9 : -Math.sin(ct * 15) * 0.2 }, 14);
     }
@@ -550,7 +580,8 @@ export class Stadium {
       const u = k.flightT / st.T;
       if (!k.reacted) {
         const kind = st.keeper;
-        if (kind === 'wrong' && k.flightT > 0.04) { k.reacted = true; this.keeperDive(-side, 1); }
+        if (kind === 'early') { k.reacted = true; this.keeperDive(Math.random() < 0.5 ? -1 : 1, 0.8); }
+        else if (kind === 'wrong' && k.flightT > 0.04) { k.reacted = true; this.keeperDive(-side, 1); }
         else if (kind === 'late' && u > 0.5) { k.reacted = true; this.keeperDive(side, 0.5); }
         else if (kind === 'jump' && u > 0.22) { k.reacted = true; this.keeperMode = 'jump'; K.set({ x: 0, y: 1.0, lLz: -1.0, lRz: 1.0, aLz: -2.5, aRz: 2.5, rx: 0 }, 13); k.landAt = k.t + 0.42; }
         else if (kind === 'frozen' && u > 0.5) { k.reacted = true; this.keeperMode = 'frozen'; K.set({ x: K.cur.x, y: 0, hy: side * 0.9, aLz: -0.4, aRz: 0.4, lLz: -0.15, lRz: 0.15 }, 9); }
@@ -589,7 +620,11 @@ export class Stadium {
     const base = k.shot;
     let wantPos = V3(...base.pos), wantLook = V3(...base.look), rate = 4;
     if (o.fast) { /* rapid fire: the camera stays put */ }
-    else if (k.phase === 'fly') {
+    else if (k.phase === 'build') {
+      const b = this.ballPos, cross = k.A.plan.finish !== 'shot' && k.A.next > k.A.plan.moves.length;
+      const sh = this.attackShot(cross ? (b.x + S.cur.x) / 2 : b.x, Math.max(b.z, 7.5));
+      wantPos.set(...sh.pos); wantLook.set(...sh.look); rate = 5; k.fov = sh.fov;
+    } else if (k.phase === 'fly') {
       const u = clamp(k.flightT / st.T, 0, 1);
       wantPos.lerp(V3(base.pos[0] * 0.5 + this.ballPos.x * 0.25, base.pos[1] * 0.82, lerp(base.pos[2], 10.5, 0.75)), smooth(u));
       wantLook.lerp(V3(this.ballPos.x * 0.7, Math.max(0.9, this.ballPos.y * 0.8), this.ballPos.z * 0.5), 0.75);
@@ -602,8 +637,8 @@ export class Stadium {
         wantLook.set(this.ballPos.x * 0.92, clamp(this.ballPos.y, 0.55, 1.5), -0.6);
         rate = 6.5;
       } else { // then the champion runs to the camera
-        wantPos.set(portrait ? 0.8 : 1.7, portrait ? 1.55 : 1.3, portrait ? 13.3 : 12.4);
-        wantLook.set(0.1, 1.0, 5);
+        wantPos.set(portrait ? 0.8 : 1.7, portrait ? (k.A ? 2.0 : 1.55) : 1.3, (portrait ? 13.3 : 12.4) + (k.A ? 1.7 : 0));
+        wantLook.set(0.1, k.A && portrait ? 1.5 : 1.0, 5);
         rate = 3.6;
       }
     }
@@ -613,7 +648,7 @@ export class Stadium {
     this.look.copy(k.camLook);
     this._m.lookAt(k.camPos, k.camLook, V3(0, 1, 0));
     this.cam.quat.setFromRotationMatrix(this._m);
-    this.cam.fov = lerp(this.cam.fov, base.fov - (!o.fast && k.phase === 'net' && k.t - k.goalAt < 0.8 ? 6 : 0), a);
+    this.cam.fov = lerp(this.cam.fov, (k.phase === 'build' ? k.fov : base.fov) - (!o.fast && k.phase === 'net' && k.t - k.goalAt < 0.8 ? 6 : 0), a);
   }
 
   keeperDive(side, reach = 1) {
@@ -635,6 +670,7 @@ export class Stadium {
     this.kickState = null; this.timeScale = 1; this.mode = mode;
     this.keeperReady(false); this.strikerWait(false);
     this.trailPts.length = 0;
+    hideTroop(this); this.sun.position.z = 15; this.sun.target.position.z = 6;
   }
 
   spinBall(a, b, boost = 1) {
@@ -722,10 +758,14 @@ export class Stadium {
     // characters
     this.keeper.update(dt);
     // never let the camera look through the striker's head
-    { const sp = this.striker.root.position; this.striker.root.visible = Math.hypot(this.cam.pos.x - sp.x, this.cam.pos.z - sp.z) > 2.2 || this.cam.pos.y > 4; }
+    { const sp = this.striker.root.position; this.striker.root.visible = Math.hypot(this.cam.pos.x - sp.x, this.cam.pos.z - sp.z) > (this.kickState && this.kickState.A ? 3.1 : 2.2) || this.cam.pos.y > 4; }
     if (this.keeperMode === 'clap') { const c = Math.sin(t * 16) * 0.22; this.keeper.armL.rotation.z = 0.35 + c; this.keeper.armR.rotation.z = -0.35 - c; }
     if (this.keeper.tail) this.keeper.tail.rotation.z = Math.sin(t * 4) * 0.35;
     this.striker.update(dt);
+    if (this.troop && this.kickState && this.kickState.A) for (const c of [...this.troop.mates, ...this.troop.foes]) if (c.root.visible) {
+      c.update(dt); const p = c.root.position;
+      c.body.visible = Math.hypot(this.cam.pos.x - p.x, this.cam.pos.z - p.z) > 3.1 && !(p.z > this.cam.pos.z - 1); // nobody walks in front of the lens
+    }
     // crowd, confetti, flags, clouds
     // nobody in the stands is in view while writing: skip them entirely, the phone stays cool
     const crowdOn = !(this.mode === 'write' && !this.tween);
