@@ -73,7 +73,7 @@ export const T = {
     powerLabel: 'letters to shoot', extraTime: 'Extra time!', duel: 'The duel',
     duelTip: { b: 'b starts with the post.', d: 'd starts with the ball.', p: 'p starts with the post.', q: 'q starts with the ball.' },
     goal: 'GOAL!', goldenGoal: 'GOLDEN GOAL!',
-    moves: { pass: 'Pass', long: 'Long ball', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
+    moves: { pass: 'Pass', long: 'Switch', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
     finishes: { volley: 'What a volley!', header: 'What a header!', bicycle: 'Bicycle kick!' }, lobbed: 'Chipped the keeper!',
     shots: { lucarne: 'Top corner!', ras: 'Low and hard!', enroule: 'What a curler!', panenka: 'Panenka!', pont: 'Nutmeg!', canon: 'Rocket shot!', barre: 'In off the bar!' },
     cardUp: { 1: 'Bronze card', 3: 'Silver card', 4: 'Gold card' },

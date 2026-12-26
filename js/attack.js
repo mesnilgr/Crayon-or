@@ -7,7 +7,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const CHANGE = ['pass', 'long'];                                                  // the ball goes to a team-mate
 const KEEP = ['crochet', 'roulette', 'pont', 'sombrero', 'onetwo', 'sprint'];     // the same player goes on
 const FINISH = ['volley', 'header', 'bicycle'];                                   // on a cross from a team-mate
-const TIME = { pass: 0.95, long: 1.15, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
+const TIME = { pass: 0.95, long: 1.45, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
 
 let recent = [];
 function fresh(list, used) {
@@ -25,7 +25,7 @@ export function planAttack(n) {
     const last = i === m - 1;
     const must = last && (assist ? me : !me), stay = last && !must;
     const change = must || (!stay && Math.random() < 0.4);
-    const k = fresh(change ? CHANGE : KEEP, moves);
+    const k = change && moves.includes('long') ? 'pass' : fresh(change ? CHANGE : KEEP, moves); // one switch of play per attack
     moves.push(k);
     if (change) me = !me;
   }
@@ -56,8 +56,13 @@ export function buildAttack(st, plan) {
   const A = { all, foes: [], ball: [], own: [], marks: [], n, plan, z0: 10 + STEP * n };
   const key = (a, t, x, z) => a.k.push({ t, x, z });
   const act = (a, t, d, kind, s = 1) => a.acts.push({ t, d, kind, s });
-  let who = plan.first ? 'me' : 'm0', p = { x: all[who].lane, z: A.z0 }, T = 0.25;
-  for (const id of ['me', 'm0', 'm1']) key(all[id], 0, all[id].lane, id === who ? p.z + 0.4 : p.z - 0.5 - Math.random() * 1.5);
+  // a "transversale" goes from one wing to the other: which wing must the passer be on?
+  const wingFor = (id) => {
+    if (id !== 'me') return all.me.lane ? -Math.sign(all.me.lane) : Math.sign(all[id].lane) || side;
+    return -Math.sign(Math.abs(all.m0.lane) > Math.abs(all.m1.lane) || (all.m0.lane && Math.random() < 0.5) ? all.m0.lane : all.m1.lane) || side;
+  };
+  let who = plan.first ? 'me' : 'm0', p = { x: plan.moves[0] === 'long' ? wingFor(who) * 4.7 : all[who].lane, z: A.z0 }, T = 0.25;
+  for (const id of ['me', 'm0', 'm1']) key(all[id], 0, id === who ? p.x : all[id].lane, id === who ? p.z + 0.4 : p.z - 0.5 - Math.random() * 1.5);
   A.own.push({ t: 0, who });
   A.start = { x: p.x, z: p.z - 0.2 };
   let nf = 0;
@@ -70,11 +75,15 @@ export function buildAttack(st, plan) {
     if (change) {
       const last = i === n - 1;
       to = who === 'me' ? pick(['m0', 'm1']) : last && !assist ? 'me' : last && assist ? who : 'me';
-      q = { x: all[to].lane * 0.95, z: z1 };
-      const long = kind === 'long', a = t0 + 0.12, b = t1 - 0.22, r = all[to];
+      const long = kind === 'long';
+      if (long && who === 'me') to = Math.abs(all.m0.lane + p.x) < Math.abs(all.m1.lane + p.x) ? 'm0' : 'm1'; // the mate on the far wing
+      q = { x: long ? -Math.sign(p.x) * 4.9 : all[to].lane * 0.95, z: z1 };
+      if (plan.moves[i + 1] === 'long') q.x = wingFor(to) * 4.7;
+      if (long) { all[to].lane = q.x; c.lane = p.x; }
+      const a = t0 + 0.12, b = t1 - 0.22, r = all[to];
       key(r, t1, q.x, q.z);
       act(c, t0, 0.35, 'kick'); key(c, t1, lerp(p.x, c.lane, 0.6), p.z - 3);
-      A.ball.push({ a, b, from: who, to, arc: long ? 2.6 : 0.12 });
+      A.ball.push({ a, b, from: who, to, arc: long ? 3 : 0.12 });
       A.own.push({ t: b, who: to });
       const f = { k: [], acts: [], c: foes[nf % 4] }; nf++; A.foes.push(f); // beaten by the pass
       const mx = lerp(p.x, q.x, 0.5), mz = lerp(p.z, q.z, 0.5);
@@ -82,6 +91,7 @@ export function buildAttack(st, plan) {
     } else {
       q = { x: clamp(p.x + (Math.random() - 0.5) * 1.6, -5, 5), z: z1 };
       if (Math.abs(all[who].lane) > 4) q.x = clamp(q.x, -5.2, 5.2);
+      if (plan.moves[i + 1] === 'long') q.x = wingFor(who) * 4.7;
       const s = p.x > 1 ? -1 : p.x < -1 ? 1 : Math.random() < 0.5 ? -1 : 1, mx = lerp(p.x, q.x, 0.5), mz = lerp(p.z, q.z, 0.5), tm = t0 + D * 0.5;
       const f = { k: [], acts: [], c: foes[nf % 4] }; nf++; A.foes.push(f);
       if (kind === 'sprint') {
