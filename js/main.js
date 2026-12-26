@@ -5,7 +5,7 @@ import { Sound } from './audio.js';
 import { Store, newPlayer, SHIRTS } from './store.js';
 import { T, PARENTS, SOURCES } from './i18n.js';
 import { WEEKS, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
-import { shrink, savePhoto, deletePhoto, listPhotos, deletePlayerPhotos } from './photos.js';
+import { shrink, photoFile, savePhoto, deletePhoto, listPhotos, deletePlayerPhotos } from './photos.js';
 import { glyph, LOWER, UPPER, DIGITS, MOVES, hasGlyph } from './letters.js';
 
 const $ = (id) => document.getElementById(id);
@@ -253,9 +253,25 @@ async function showBook(body) {
   body.append(el('div', { class: 'book' }, list.map((p) => el('button', { class: 'page', onclick: () => { snd.tap(); openPhoto(p); } }, photoView(p), el('b', { text: dateOf(p.t) }), el('span', { text: p.label })))));
 }
 function openPhoto(p) {
+  // prepared in advance: phones only open the share menu straight from the tap
+  const d = new Date(p.t), two = (n) => String(n).padStart(2, '0');
+  const share = el('button', { class: 'btn', text: t.bookShare, disabled: true });
+  photoFile(p, `crayon-dor-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.jpg`).then((f) => {
+    share.disabled = false;
+    share.addEventListener('click', async () => {
+      snd.tap();
+      if (navigator.canShare && navigator.canShare({ files: [f] })) {
+        try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') toast(t.bookShareFail); }
+        return;
+      }
+      const url = URL.createObjectURL(f), a = el('a', { href: url, download: f.name });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast(t.bookSaved);
+    });
+  }).catch(() => share.remove());
   const back = () => { snd.tap(); openAlbum(); };
   card(el('h2', { text: dateOf(p.t) }), photoView(p), el('p', { text: p.label }), el('div', { class: 'actions' },
-    el('button', { class: 'btn', text: t.back, onclick: back }),
+    share, el('button', { class: 'btn ghost small', text: t.back, onclick: back }),
     el('button', { class: 'btn small danger', text: t.bookDelete, onclick: () => card(el('h2', { text: t.bookDeleteAsk }), el('div', { class: 'actions' },
       el('button', { class: 'btn danger', text: t.yes, onclick: async () => { try { await deletePhoto(p.id); } catch (e) { /* ignore */ } openAlbum(); } }),
       el('button', { class: 'btn', text: t.no, onclick: () => openPhoto(p) }))) })));

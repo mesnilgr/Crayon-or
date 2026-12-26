@@ -248,3 +248,4 @@ input[type="text"], input[type="number"], select { font: inherit; color: var(--c
   .coach-face { width: 58px; height: 58px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
 }
+.btn:disabled { opacity: 0.5; }
