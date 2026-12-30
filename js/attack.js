@@ -4,10 +4,13 @@ import { Chibi, clamp, lerp, smooth } from './build3d.js';
 
 const R = 0.22, STEP = 4.6, TAU = Math.PI * 2;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const CHANGE = ['pass', 'long', 'heel'];                                                  // the ball goes to a team-mate
+const CHANGE = ['pass', 'long', 'heel', 'rabona'];                                                  // the ball goes to a team-mate
 const KEEP = ['crochet', 'roulette', 'pont', 'sombrero', 'onetwo', 'sprint'];     // the same player goes on
 const FINISH = ['volley', 'header', 'bicycle'];                                   // on a cross from a team-mate
-const TIME = { pass: 0.95, long: 1.45, heel: 1.55, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
+const SOLO = ['shot', 'rabona']; // finishes without a cross
+const TIME = { rabona: 1.45, pass: 0.95, long: 1.45, heel: 1.55, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
+
+const SIDE = 0.42, AHEAD = 0.1; // where the ball lies for a rabona: left of the player
 
 let recent = [];
 function fresh(list, used) {
@@ -17,15 +20,15 @@ function fresh(list, used) {
 
 /** Choose the moves for n earned steps. Returns { moves: [kinds…], finish }: moves.length = n - 1. */
 export function planAttack(n) {
-  const finish = Math.random() < 0.55 ? 'shot' : fresh(FINISH, []);
-  const assist = finish !== 'shot', m = Math.max(1, n - 1), moves = [];
+  const d = Math.random(), finish = d < 0.42 || (d < 0.56 && recent.includes('rabona')) ? 'shot' : d < 0.56 ? 'rabona' : fresh(FINISH, []);
+  const assist = !SOLO.includes(finish), m = Math.max(1, n - 1), moves = [];
   let me = assist ? m === 1 || Math.random() < 0.6 : Math.random() < 0.6; // does the child's player have the ball?
   const first = me;
   for (let i = 0; i < m; i++) {
     const last = i === m - 1;
     const must = last && (assist ? me : !me), stay = last && !must;
     const change = must || (!stay && Math.random() < 0.4);
-    const k = change ? fresh(CHANGE.filter((c) => !(moves.includes(c) && c !== 'pass') && !(c === 'heel' && last && assist) && !(c !== 'pass' && ['long', 'heel'].includes(moves[i - 1]))), moves) : fresh(KEEP, moves); // one switch of play per attack
+    const k = change ? fresh(CHANGE.filter((c) => !(moves.includes(c) && c !== 'pass') && c !== finish && !(c === 'heel' && last && assist) && !(c !== 'pass' && ['long', 'heel'].includes(moves[i - 1]))), moves) : fresh(KEEP, moves); // one switch of play per attack
     moves.push(k);
     if (change) me = !me;
   }
@@ -45,7 +48,7 @@ export function hideTroop(st) { if (st.troop) for (const c of [...st.troop.mates
 
 /** Turn a plan into a timeline: where everybody is, and where the ball is, at every moment. */
 export function buildAttack(st, plan) {
-  const { mates, foes } = troop(st), n = plan.moves.length, assist = plan.finish !== 'shot';
+  const { mates, foes } = troop(st), n = plan.moves.length, assist = !SOLO.includes(plan.finish);
   const m0 = mates[0], m1 = mates[1], me = st.striker;
   const shirt = st.strikerColor || '#e63946', kit = st.keeperDef.kit;
   mates.forEach((c, i) => { c.shirtMat.color.set(shirt); c.setBack([8, 11][i], ''); });
@@ -91,10 +94,11 @@ export function buildAttack(st, plan) {
       q = { x: long ? -Math.sign(p.x) * 4.9 : all[to].lane * 0.95, z: z1 };
       if (plan.moves[i + 1] === 'long') q.x = wingFor(to) * 4.7;
       if (long) { all[to].lane = q.x; c.lane = p.x; }
-      const a = t0 + 0.12, b = t1 - 0.22, r = all[to];
+      const rab = kind === 'rabona', a = t0 + (rab ? 0.46 : 0.12), b = t1 - 0.22, r = all[to];
       key(r, t1, q.x, q.z);
-      act(c, t0, 0.35, 'kick'); key(c, t1, lerp(p.x, c.lane, 0.6), p.z - 3);
-      A.ball.push({ a, b, from: who, to, arc: long ? 3 : 0.12 });
+      if (rab) { key(c, a - 0.06, p.x, p.z - 1.1); key(c, a + 0.12, p.x, p.z - 1.25); act(c, a - 0.3, 0.66, 'rabona'); } else act(c, t0, 0.35, 'kick');
+      key(c, t1, lerp(p.x, c.lane, 0.6), p.z - 3);
+      A.ball.push({ a, b, from: who, to, arc: long ? 3 : rab ? 1.1 : 0.12 });
       A.own.push({ t: b, who: to });
       const f = { k: [], acts: [], c: foes[nf % 4] }; nf++; A.foes.push(f); // beaten by the pass
       const mx = lerp(p.x, q.x, 0.5), mz = lerp(p.z, q.z, 0.5);
@@ -144,9 +148,15 @@ export function buildAttack(st, plan) {
     if (plan.finish === 'volley') act(all.me, A.shotAt - 0.2, 2, 'volley');
   } else {
     const fx = p.x * 0.72;
-    A.shotAt = T + 0.42; A.from = { x: fx, y: R, z: p.z - 1.7 };
-    key(all.me, A.shotAt, fx - 0.25, p.z - 1.25);
-    act(all.me, A.shotAt - 0.16, 2, 'shot');
+    if (plan.finish === 'rabona') { // slow down, plant the left foot, and strike from behind it
+      A.shotAt = T + 0.66; A.from = { x: fx - SIDE, y: R, z: p.z - 1.65 - AHEAD };
+      key(all.me, A.shotAt - 0.14, fx, p.z - 1.55); key(all.me, A.shotAt + 0.1, fx, p.z - 1.65);
+      act(all.me, A.shotAt - 0.3, 2, 'rabona');
+    } else {
+      A.shotAt = T + 0.42; A.from = { x: fx, y: R, z: p.z - 1.7 };
+      key(all.me, A.shotAt, fx - 0.25, p.z - 1.25);
+      act(all.me, A.shotAt - 0.16, 2, 'shot');
+    }
   }
   for (const id of ['m0', 'm1']) key(all[id], A.shotAt + 0.01, all[id].k[all[id].k.length - 1].x * 0.9, 9.5);
   for (const c of [...mates, ...A.foes.map((f) => f.c)]) c.root.visible = true;
@@ -179,6 +189,8 @@ function move(a, t, dt, foe) {
     const u = clamp((t - on.t) / on.d, 0, 1), e = t - on.t;
     switch (on.kind) {
       case 'kick': pose.lRx = u < 0.35 ? 0.9 : -1.25; pose.rx = -0.08; pose.aLz = -1.1; pose.aRz = 0.8; break;
+      // the right leg (legL: the characters are seen from behind) sweeps back, then round the standing leg to a ball on the left
+      case 'rabona': pose.ry = Math.PI; pose.lLx = e < 0.2 ? 1.15 : 0.42; pose.lLz = e < 0.2 ? -0.1 : 1.1; pose.lRx = -0.12; pose.rx = 0.06; pose.rz = e < 0.2 ? -0.1 : 0.3; pose.aLz = -1.7; pose.aRz = 1.5; pose.aLx = 0; pose.aRx = -0.5; rate = 28; break;
       case 'heel': pose.ry = Math.PI; pose.lRx = e < 0.16 ? -0.55 : 1.5; pose.lLx = 0; pose.rx = e < 0.16 ? 0 : 0.28; pose.hy = on.s * -0.7; pose.aLz = -1.3; pose.aRz = 1.3; rate = 32; break;
       case 'spin': pose.ry = a.h + on.s * TAU * smooth(u); pose.aLz = -1.2; pose.aRz = 1.2; rate = 60; break;
       case 'fall': pose.rz = on.s * 1.35 * smooth(e / 0.3); pose.y = 0.12; pose.lLx = pose.lRx = 0; pose.aLz = -1.9; pose.aRz = 1.9; break;
@@ -205,7 +217,10 @@ const e0 = (on, t) => t - on.t;
 function feet(a, t) {
   const p = soft(a, t), q = soft(a, t + 0.06), vx = q.x - p.x, vz = q.z - p.z, v = Math.hypot(vx, vz);
   const dx = v > 0.01 ? vx / v : 0, dz = v > 0.01 ? vz / v : -1, d = 0.46 + 0.12 * Math.sin(t * 11);
-  return { x: p.x + dx * d + 0.06, y: R, z: p.z + dz * d };
+  const f = { x: p.x + dx * d + 0.06, y: R, z: p.z + dz * d };
+  const rb = a.acts.find((x) => x.kind === 'rabona' && t >= x.t - 0.12 && t < x.t + x.d);
+  if (rb) { const u = smooth((t - rb.t + 0.12) / 0.3); f.x = lerp(f.x, p.x - SIDE, u); f.z = lerp(f.z, p.z - AHEAD, u); } // the ball waits beside the left foot
+  return f;
 }
 function ballAt(A, t) {
   const b = A.ball.find((x) => t >= x.a && t < x.b);

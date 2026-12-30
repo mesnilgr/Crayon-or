@@ -561,7 +561,7 @@ export class Stadium {
       }
     } else if (!k.celebrate) {
       if (k.A) afterShot(this, k.A, k, dt);
-      if (k.t > (k.A ? k.struck + k.air : RUN + 0.22)) S.set({ lRz: 0, rz: 0, hx: 0, lRx: 0, lLx: 0, rx: 0, y: 0, aLz: -0.3, aRz: 0.3, aLx: 0, aRx: 0, ry: Math.PI }, 9);
+      if (k.t > (k.A ? k.struck + k.air : RUN + 0.22)) S.set({ lRz: 0, lLz: 0, rz: 0, hx: 0, lRx: 0, lLx: 0, rx: 0, y: 0, aLz: -0.3, aRz: 0.3, aLx: 0, aRx: 0, ry: Math.PI }, 9);
     } else {
       if (k.A) afterShot(this, k.A, k, dt);
       const ct = k.t - k.celebrate, run = clamp(ct / 0.75, 0, 1), ph = ct * 15;
@@ -621,7 +621,7 @@ export class Stadium {
     let wantPos = V3(...base.pos), wantLook = V3(...base.look), rate = 4;
     if (o.fast) { /* rapid fire: the camera stays put */ }
     else if (k.phase === 'build') {
-      const b = this.ballPos, cross = k.A.plan.finish !== 'shot' && k.A.next > k.A.plan.moves.length;
+      const b = this.ballPos, cross = !['shot', 'rabona'].includes(k.A.plan.finish) && k.A.next > k.A.plan.moves.length;
       const sh = this.attackShot(cross ? (b.x + S.cur.x) / 2 : b.x, Math.max(b.z, 7.5));
       wantPos.set(...sh.pos); wantLook.set(...sh.look); rate = 5; k.fov = sh.fov;
     } else if (k.phase === 'fly') {
