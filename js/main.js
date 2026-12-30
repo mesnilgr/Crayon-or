@@ -2,7 +2,7 @@
 import { Stadium, FIELD, SHOTS, KEEPERS } from './stadium.js';
 import { planAttack } from './attack.js';
 import { Pad } from './pad.js';
-import { Dribble, PLAY } from './dribble.js';
+import { Dribble, moveOf } from './dribble.js';
 import { Sheet, pen } from './sheet.js';
 import { Sound } from './audio.js';
 import { Store, newPlayer, SHIRTS } from './store.js';
@@ -195,7 +195,7 @@ function wireUi() {
   $('navSeason').addEventListener('click', () => { snd.unlock(); snd.tap(); openSeason(); });
   $('navAlbum').addEventListener('click', () => { snd.unlock(); snd.tap(); openAlbum(); });
   $('navParents').addEventListener('click', () => { snd.unlock(); snd.tap(); openParents(); });
-  $('navTry').addEventListener('click', () => { snd.unlock(); snd.tap(); startTrial(); });
+  $('navTry').addEventListener('click', () => { snd.unlock(); snd.tap(); openTrial(); });
   $('panelBack').addEventListener('click', () => { snd.tap(); show('home'); renderHome(); });
   $('btnHome').addEventListener('click', () => { snd.tap(); askQuit(); });
   $('btnSound').addEventListener('click', () => { store.s.sound = !store.s.sound; snd.on = store.s.sound; if (!snd.on) snd.hush(); store.save(); syncSound(); snd.tap(); });
@@ -567,16 +567,43 @@ function wirePad() {
 }
 
 // ------------------------------------------------------------------ trial: the letter becomes the dribble
-// A side mode to try an idea out: tracing the letter IS the dribble. It writes nothing in the season or the album.
-function trialRounds() {
-  const word = lang === 'en' ? 'solo' : 'sol';
-  return [...['l', 's', 'o'].flatMap((c) => ['guide', 'fade', 'memo'].map((help) => ({ text: c, help }))), { text: word, help: 'fade' }, { text: word, help: 'memo' }];
+// A side mode to try an idea out: tracing IS the action. It writes nothing in the season or the album.
+const TRIAL_LETTERS = [['l', 'giant', 'guide'], ['l', 'mid', 'fade'], ['l', 'mini', 'memo'], ['i', 'giant', 'guide'], ['i', 'mini', 'fade'], ['t', 'giant', 'guide'], ['t', 'mini', 'fade'], ['s', 'giant', 'guide'], ['s', 'mid', 'fade'], ['s', 'mini', 'memo']];
+const TRIAL_WORDS = { fr: ['tir', 'passe', 'but'], en: ['pass', 'shot', 'goal'] };
+// Sentences with a word to choose: the word decides how the goal is scored. Every shot has a different word in
+// every sentence, so that no word stays tied to one action.
+const TRIAL_PICK = {
+  fr: [
+    { text: 'Je tire {w} au but.', pick: [['fort', 'canon'], ['haut', 'lucarne'], ['bas', 'ras']] },
+    { text: 'Le ballon part {w}.', pick: [['vite', 'canon'], ['loin', 'lucarne'], ['droit', 'ras']] },
+    { text: 'Mon tir est {w}.', pick: [['rapide', 'canon'], ['lobé', 'panenka'], ['tendu', 'ras']] },
+  ],
+  en: [
+    { text: 'I shoot {w} at goal.', pick: [['hard', 'canon'], ['high', 'lucarne'], ['low', 'ras']] },
+    { text: 'The ball goes {w}.', pick: [['fast', 'canon'], ['far', 'lucarne'], ['flat', 'ras']] },
+    { text: 'My shot is {w}.', pick: [['strong', 'canon'], ['lobbed', 'panenka'], ['driven', 'ras']] },
+  ],
+};
+const SHOT_SIGN = { canon: '💥', lucarne: '⬆️', ras: '⬇️', panenka: '🌈' };
+const PARTS = ['letters', 'words', 'sentences'];
+const trialLang = () => (lang === 'en' ? 'en' : 'fr');
+function trialRounds(part) {
+  if (part === 'letters') return TRIAL_LETTERS.map(([text, size, help]) => ({ text, size, help }));
+  if (part === 'words') return TRIAL_WORDS[trialLang()].map((text, i) => ({ text, size: 'mini', help: ['guide', 'fade', 'memo'][i] || 'fade' }));
+  return [...TRIAL_PICK[trialLang()]].sort(() => Math.random() - 0.5).slice(0, 2).map((frame, i) => ({ frame, text: '', size: 'mini', help: i ? 'fade' : 'guide' }));
 }
-function startTrial() {
+/** The trial's own menu: letters, words or sentences. */
+function openTrial() {
+  const D = t.dribble, sub = { letters: D.lettersSub, words: TRIAL_WORDS[trialLang()].join(', '), sentences: TRIAL_PICK[trialLang()][0].text.replace('{w}', '…') };
+  card(el('h2', { text: D.title }), el('p', { text: D.pick }), el('div', { class: 'actions' },
+    PARTS.map((p) => el('button', { class: 'btn two', onclick: () => { snd.tap(); closeCard(); startTrial(p); } }, el('span', { text: D.parts[p] }), el('small', { text: sub[p] }))),
+    el('button', { class: 'btn ghost small', text: t.close, onclick: () => { snd.tap(); show('home'); } })));
+}
+function startTrial(part = 'letters') {
   snd.unlock();
   clearTimers();
   const pl = store.pl;
-  G = { on: true, free: true, trial: true, w: pl.pos.w, d: pl.pos.d, items: [], i: 0, goals: 0, letters: 0, cards: [], t0: performance.now(), phase: 'write', rounds: trialRounds(), r: 0 };
+  G = { on: true, free: true, trial: true, part, w: pl.pos.w, d: pl.pos.d, items: [], i: 0, goals: 0, letters: 0, cards: [], t0: performance.now(), phase: 'write', rounds: trialRounds(part), r: 0, line: '' };
   enterPlay();
   pad.end(); stadium.chalkHide();
   dribble.lefty = pl.hand === 'L';
@@ -584,29 +611,41 @@ function startTrial() {
   trialRound();
 }
 function trialChain(done) {
-  const c = $('chain'); c.replaceChildren();
-  [...G.rounds[G.r].text].forEach((ch, i) => c.append(el('span', { class: 'mv' + (i < done ? ' on' : ''), text: t.moves[PLAY[ch].move] })));
+  const c = $('chain'), R = G.rounds[G.r], chars = [...R.text].filter((ch) => ch !== ' ' && hasGlyph(ch));
+  c.replaceChildren(el('span', { class: 'mv on gold', text: t.dribble.sizes[R.size] }));
+  if (chars.length <= 6) chars.forEach((ch, i) => c.append(el('span', { class: 'mv' + (i < done ? ' on' : ''), text: t.moves[moveOf(ch)] })));
 }
 function trialRound() {
   if (!G.on || !G.trial) return;
-  const R = G.rounds[G.r];
+  const R = G.rounds[G.r], D = t.dribble;
   if (!R) return trialEnd();
-  const word = [...R.text].length > 1, memo = R.help === 'memo';
+  hideBanner(); $('hud').classList.remove('kicking'); $('timebar').hidden = true; setPips(0);
+  $('stepLabel').textContent = `${D.parts[G.part]} · ${G.r + 1} / ${G.rounds.length}`;
+  if (R.frame && !R.text) return trialPick(R); // first the word that decides the shot
+  const single = [...R.text].filter((c) => c !== ' ').length === 1, memo = R.help === 'memo';
   G.phase = 'write';
-  hideBanner(); $('hud').classList.remove('kicking'); $('timebar').hidden = true;
-  setPips(0); trialChain(0);
-  $('stepLabel').textContent = `${t.dribble.step} · ${G.r + 1} / ${G.rounds.length}`;
-  dribble.begin(R.text, R.help, { demo: G.r === 0 });
-  if (word) setModelText(R.text, '', 0); else setModelGlyph(R.text, memo);
-  coachSay(word ? (memo ? t.dribble.wordMemo : t.dribble.word) : memo ? t.dribble.memo.replace('{c}', R.text) : R.help === 'fade' ? t.dribble.fade : G.r === 0 ? t.dribble.intro : cue(R.text, lang), true);
+  dribble.begin(R.text, { size: R.size, help: R.help, demo: G.part === 'letters' && G.r === 0, px: WEEKS[G.w].px, shot: R.shot || '' });
+  if (single) setModelGlyph(R.text, memo); else setModelText(R.text, '', 0);
+  trialChain(0);
+  G.line = single ? (R.size === 'giant' ? (G.r === 0 ? D.intro : cue(R.text, lang)) : memo ? D.memo : R.size === 'mid' ? D.mid : D.mini) : G.part === 'sentences' ? D.sentence : memo ? D.memo : D.word;
+  coachSay(G.line, single);
+  if (!single) snd.say(R.text, lang);
+}
+/** A sentence with a gap: the child chooses the word, writes the sentence, and the word decides the shot. */
+function trialPick(R) {
+  const D = t.dribble, f = R.frame, opts = [...f.pick].sort(() => Math.random() - 0.5);
+  dribble.stop(); $('chain').replaceChildren(); $('model').replaceChildren(); coachSay(D.pickShot);
+  card(el('h2', { text: D.pickShot }), el('div', { class: 'modelbig' }, el('div', { class: 'txt', text: f.text.replace('{w}', '____') })), el('div', { class: 'actions' },
+    opts.map(([w, shot]) => el('button', { class: 'btn', onclick: () => { snd.tap(); closeCard(); R.text = f.text.replace('{w}', w); R.shot = shot; trialRound(); } }, `${SHOT_SIGN[shot]}  ${w}`))));
+  snd.say(D.pickShot, lang);
 }
 function trialShow() {
   if (!dribble.showRoad()) return;
   $('model').classList.remove('gone');
-  coachSay(cue(dribble.L.ch, lang), true);
+  coachSay(cue(dribble.L.ch, lang) || G.line, true);
 }
 function trialEnd() {
-  const n = G.goals;
+  const n = G.goals, part = G.part, next = PARTS[PARTS.indexOf(part) + 1], D = t.dribble;
   clearTimers();
   snd.whistle(true); later(() => snd.fanfare(), 500);
   dribble.stop(); hideBanner();
@@ -614,30 +653,33 @@ function trialEnd() {
   stadium.cheer(1); stadium.confetti();
   $('hud').hidden = true;
   G = { on: false };
-  card(el('h2', { text: t.dribble.endTitle }), el('div', { class: 'trophy', 'aria-hidden': 'true', text: '⚽' }), el('p', { text: t.dribble.endText.replace('{n}', n) }), el('p', { class: 'tip', text: t.dribble.endTip }),
+  card(el('h2', { text: D.endTitle }), el('div', { class: 'trophy', 'aria-hidden': 'true', text: '⚽' }), el('p', { text: D.endText.replace('{n}', n) }), el('p', { class: 'tip', text: D.endTip }),
     el('div', { class: 'actions' },
-      el('button', { class: 'btn', text: t.dribble.again, onclick: () => { snd.tap(); closeCard(); startTrial(); } }),
+      next ? el('button', { class: 'btn', text: D.next.replace('{p}', D.parts[next].toLowerCase()), onclick: () => { snd.tap(); closeCard(); startTrial(next); } }) : null,
+      el('button', { class: next ? 'btn ghost' : 'btn', text: D.again, onclick: () => { snd.tap(); closeCard(); startTrial(part); } }),
       el('button', { class: 'btn ghost', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } })));
 }
 function wireDribble() {
   const D = dribble;
   D.on.touch = () => snd.unlock();
   D.on.hint = (kind) => { coachSay(t.dribble.hint[kind]); if (kind === 'way') $('model').classList.remove('gone'); };
-  D.on.passed = () => { snd.star(); snd.crowd(0.9, 0.12); };
+  D.on.need = (kind) => coachSay(t.dribble[kind], kind !== 'dot'); // a dot is coming: a pass to the partner, or the final shot
+  D.on.pass = (kind) => { snd.pass(); if (kind !== 'shot' && G.line) coachSay(G.line); };
+  D.on.passed = (kind) => { if (kind === 'foe') { snd.star(); snd.crowd(0.9, 0.12); } else snd.tap(); };
   D.on.letter = (i) => {
     G.letters++; trialChain(i + 1);
     const R = G.rounds[G.r];
-    if ([...R.text].length > 1) setModelText(R.text, '', i + 1);
+    if ([...R.text].filter((c) => c !== ' ').length > 1) setModelText(R.text, '', i + 1);
   };
   D.on.shoot = () => { G.phase = 'shot'; $('hud').classList.add('kicking'); };
   D.on.strike = () => snd.kick();
   D.on.goal = () => {
-    const R = G.rounds[G.r], word = [...R.text].length > 1;
+    const R = G.rounds[G.r], n = [...R.text].filter((c) => c !== ' ').length, T = t.dribble;
     snd.net(); snd.goal();
     G.goals++;
     $('hudA').textContent = G.goals; const sp = document.querySelector('.scorepill'); sp.classList.remove('bump'); void sp.offsetWidth; sp.classList.add('bump');
     stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: G.goals, b: 0, note: '' });
-    banner(t.goal, word ? t.dribble.goalWord.replace('{w}', R.text) : t.dribble.goal[R.text]);
+    banner(t.goal, R.shot ? t.shots[R.shot] : n === 1 ? T.goalLetter.replace('{m}', t.moves[moveOf(R.text)]).replace('{c}', R.text) : G.part === 'sentences' ? T.goalSentence : T.goalWord.replace('{w}', R.text));
   };
   D.on.next = () => { if (!G.on || !G.trial) return; G.r++; trialRound(); };
 }

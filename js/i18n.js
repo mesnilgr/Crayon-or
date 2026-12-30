@@ -57,11 +57,17 @@ export const T = {
     // trial: the letter becomes the dribble
     tryDribble: 'Essai : le dribble des lettres', tryNew: 'Nouveau',
     dribble: {
-      step: 'Essai', intro: 'Pars du ballon et suis la route : ton joueur dribble !', fade: 'La route s’efface. Pars du ballon.', memo: 'Plus de route ! Trace le {c} de mémoire.',
-      word: 'Le mot entier : une lettre, un dribble !', wordMemo: 'Le mot entier, de mémoire !',
+      title: 'Le dribble des lettres', pick: 'Que veux-tu essayer ?',
+      parts: { letters: 'Les lettres', words: 'Les mots', sentences: 'Les phrases' }, lettersSub: 'l, i, t, s : en géant, en moyen, en mini',
+      sizes: { giant: 'Géant', mid: 'Moyen', mini: 'Mini' },
+      intro: 'Pars du ballon et suis la route : ton joueur dribble !',
+      mid: 'En moyen : slalome entre les plots.', mini: 'En mini, sur les lignes !', memo: 'Sans la route, de mémoire !',
+      word: 'Écris le mot : chaque lettre avance vers le but.', sentence: 'Une phrase : majuscule au début, point à la fin.',
+      mate: 'Touche ton partenaire : c’est une passe !', shot: 'Le point final, c’est le tir !', dot: 'Touche le point.',
+      pickShot: 'Choisis ton tir',
       hint: { start: 'Pars du ballon.', end: 'On part de l’autre bout : du ballon !', way: 'Regarde les flèches : c’est par là.' },
-      goal: { l: 'Accélération en l !', s: 'Slalom en s !', o: 'Roulette en o !' }, goalWord: 'Le mot « {w} » !',
-      endTitle: 'Fin de l’essai !', endText: '{n} buts marqués en traçant tes lettres.', endTip: 'Ici, le geste se fait en très grand. Sur ta feuille, tu l’écris en petit.', again: 'Rejouer',
+      goalLetter: '{m} en {c} !', goalWord: 'Le mot « {w} » !', goalSentence: 'Une phrase entière !',
+      endTitle: 'Bien joué !', endText: '{n} buts marqués en écrivant.', endTip: 'En géant pour apprendre le chemin, en mini pour écrire comme sur ta feuille.', next: 'Suite : {p}', again: 'Rejouer',
     },
   },
   en: {
@@ -113,11 +119,17 @@ export const T = {
     // trial: the letter becomes the dribble
     tryDribble: 'Try it: letter dribble', tryNew: 'New',
     dribble: {
-      step: 'Trial', intro: 'Start on the ball and follow the road: your player dribbles!', fade: 'The road is fading. Start on the ball.', memo: 'No road now! Trace the {c} from memory.',
-      word: 'The whole word: one letter, one dribble!', wordMemo: 'The whole word, from memory!',
+      title: 'Letter dribble', pick: 'What do you want to try?',
+      parts: { letters: 'Letters', words: 'Words', sentences: 'Sentences' }, lettersSub: 'l, i, t, s: giant, medium, mini',
+      sizes: { giant: 'Giant', mid: 'Medium', mini: 'Mini' },
+      intro: 'Start on the ball and follow the road: your player dribbles!',
+      mid: 'Medium size: weave between the cones.', mini: 'Mini size, on the lines!', memo: 'No road now: from memory!',
+      word: 'Write the word: every letter moves towards the goal.', sentence: 'A sentence: capital letter first, full stop last.',
+      mate: 'Tap your team-mate: that is a pass!', shot: 'The full stop is the shot!', dot: 'Tap the dot.',
+      pickShot: 'Choose your shot',
       hint: { start: 'Start on the ball.', end: 'We start from the other end: on the ball!', way: 'Look at the arrows: this way.' },
-      goal: { l: 'A sprint shaped like l!', s: 'A slalom shaped like s!', o: 'A roulette shaped like o!' }, goalWord: 'The word “{w}”!',
-      endTitle: 'End of the trial!', endText: '{n} goals scored by tracing your letters.', endTip: 'Here the movement is very big. On your sheet, you write it small.', again: 'Play again',
+      goalLetter: '{c}: {m}!', goalWord: 'The word “{w}”!', goalSentence: 'A whole sentence!',
+      endTitle: 'Well played!', endText: '{n} goals scored by writing.', endTip: 'Giant to learn the path, mini to write as you do on paper.', next: 'Next: {p}', again: 'Play again',
     },
   },
 };
