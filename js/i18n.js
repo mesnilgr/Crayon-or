@@ -20,7 +20,7 @@ export const T = {
     duelTip: { b: 'b commence par le poteau.', d: 'd commence par le ballon.', p: 'p commence par le poteau.', q: 'q commence par le ballon.' },
     // kick
     goal: 'BUT !', goldenGoal: 'BUT EN OR !',
-    moves: { pass: 'Passe', long: 'Transversale', crochet: 'Crochet', roulette: 'Roulette', pont: 'Petit pont', sombrero: 'Sombrero', onetwo: 'Une-deux', sprint: 'Accélération', shot: 'Tir', volley: 'Volée', header: 'Tête', bicycle: 'Retourné' },
+    moves: { pass: 'Passe', long: 'Transversale', heel: 'Talonnade', crochet: 'Crochet', roulette: 'Roulette', pont: 'Petit pont', sombrero: 'Sombrero', onetwo: 'Une-deux', sprint: 'Accélération', shot: 'Tir', volley: 'Volée', header: 'Tête', bicycle: 'Retourné' },
     finishes: { volley: 'Reprise de volée !', header: 'Quel coup de tête !', bicycle: 'Retourné acrobatique !' }, lobbed: 'Lob du gardien !',
     shots: { lucarne: 'En pleine lucarne !', ras: 'Frappe à ras de terre !', enroule: 'Frappe enroulée !', panenka: 'Panenka !', pont: 'Petit pont !', canon: 'Boulet de canon !', barre: 'Barre rentrante !' },
     cardUp: { 1: 'Carte bronze', 3: 'Carte argent', 4: 'Carte en or' },
@@ -73,7 +73,7 @@ export const T = {
     powerLabel: 'letters to shoot', extraTime: 'Extra time!', duel: 'The duel',
     duelTip: { b: 'b starts with the post.', d: 'd starts with the ball.', p: 'p starts with the post.', q: 'q starts with the ball.' },
     goal: 'GOAL!', goldenGoal: 'GOLDEN GOAL!',
-    moves: { pass: 'Pass', long: 'Switch', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
+    moves: { pass: 'Pass', long: 'Switch', heel: 'Backheel', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
     finishes: { volley: 'What a volley!', header: 'What a header!', bicycle: 'Bicycle kick!' }, lobbed: 'Chipped the keeper!',
     shots: { lucarne: 'Top corner!', ras: 'Low and hard!', enroule: 'What a curler!', panenka: 'Panenka!', pont: 'Nutmeg!', canon: 'Rocket shot!', barre: 'In off the bar!' },
     cardUp: { 1: 'Bronze card', 3: 'Silver card', 4: 'Gold card' },

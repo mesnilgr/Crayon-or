@@ -4,10 +4,10 @@ import { Chibi, clamp, lerp, smooth } from './build3d.js';
 
 const R = 0.22, STEP = 4.6, TAU = Math.PI * 2;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const CHANGE = ['pass', 'long'];                                                  // the ball goes to a team-mate
+const CHANGE = ['pass', 'long', 'heel'];                                                  // the ball goes to a team-mate
 const KEEP = ['crochet', 'roulette', 'pont', 'sombrero', 'onetwo', 'sprint'];     // the same player goes on
 const FINISH = ['volley', 'header', 'bicycle'];                                   // on a cross from a team-mate
-const TIME = { pass: 0.95, long: 1.45, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
+const TIME = { pass: 0.95, long: 1.45, heel: 1.55, crochet: 1.1, roulette: 1.2, pont: 1.05, sombrero: 1.2, onetwo: 1.35, sprint: 0.9 };
 
 let recent = [];
 function fresh(list, used) {
@@ -25,7 +25,7 @@ export function planAttack(n) {
     const last = i === m - 1;
     const must = last && (assist ? me : !me), stay = last && !must;
     const change = must || (!stay && Math.random() < 0.4);
-    const k = change && moves.includes('long') ? 'pass' : fresh(change ? CHANGE : KEEP, moves); // one switch of play per attack
+    const k = change ? fresh(CHANGE.filter((c) => !(moves.includes(c) && c !== 'pass') && !(c === 'heel' && last && assist) && !(c !== 'pass' && ['long', 'heel'].includes(moves[i - 1]))), moves) : fresh(KEEP, moves); // one switch of play per attack
     moves.push(k);
     if (change) me = !me;
   }
@@ -72,7 +72,18 @@ export function buildAttack(st, plan) {
     A.marks.push({ t: t0, kind, i });
     key(c, t0, p.x, p.z);
     let q, to = who;
-    if (change) {
+    if (kind === 'heel') { // stop in front of the defender, back-heel to the mate sprinting from behind
+      to = who !== 'me' ? 'me' : Math.abs(all.m0.k[all.m0.k.length - 1].x - p.x) < Math.abs(all.m1.k[all.m1.k.length - 1].x - p.x) ? 'm0' : 'm1';
+      const r = all[to], from = r.k[r.k.length - 1].x, s = Math.sign(from - p.x) || side, hz = p.z - 1.7, tk = t0 + 0.5, tr = t0 + 0.8;
+      q = { x: assist && to !== 'me' ? s * 3.8 : clamp(p.x + s * 1.7, -5, 5), z: z1 };
+      if (plan.moves[i + 1] === 'long') q.x = wingFor(to) * 4.7;
+      key(c, t0 + 0.4, p.x, hz); key(c, t1 - 0.2, p.x, hz - 0.15); key(c, t1, p.x - 0.4 * s, hz - 0.6); act(c, t0 + 0.32, 0.55, 'heel', s);
+      if (i === 0) r.k[0].z = p.z + 1.4;
+      key(r, tr, p.x + 0.85 * s, hz + 1.75); key(r, tr + 0.3, p.x + 1.25 * s, hz - 0.3); key(r, t1, q.x, q.z);
+      A.ball.push({ a: tk, b: tr, from: who, to, arc: 0.05 }); A.own.push({ t: tr, who: to });
+      const f = { k: [], acts: [], c: foes[nf % 4] }; nf++; A.foes.push(f); // the defender goes for the wrong player
+      key(f, 0, p.x, hz - 3.2); key(f, t0, p.x, hz - 2); key(f, tk, p.x - 0.1 * s, hz - 1.15); key(f, tr + 0.3, p.x - 0.6 * s, hz - 0.95); act(f, tk - 0.1, 1.2, 'reach');
+    } else if (change) {
       const last = i === n - 1;
       to = who === 'me' ? pick(['m0', 'm1']) : last && !assist ? 'me' : last && assist ? who : 'me';
       const long = kind === 'long';
@@ -114,7 +125,10 @@ export function buildAttack(st, plan) {
         }
       }
     }
-    for (const id of ['me', 'm0', 'm1']) { const a = all[id]; if (a.k[a.k.length - 1].t < t1 - 0.01) key(a, t1, a.lane, z1 + 0.6 + Math.random() * 1.2); }
+    for (const id of ['me', 'm0', 'm1']) { const a = all[id]; if (a.k[a.k.length - 1].t < t1 - 0.01) {
+      if (plan.moves[i + 1] === 'heel') key(a, t1, lerp(q.x, a.lane, 0.45), z1 + 1.6); // already close behind
+      else key(a, t1, a.lane, z1 + 0.6 + Math.random() * 1.2);
+    } }
     who = to; p = q; T = t1;
   });
   // the finish
@@ -165,6 +179,7 @@ function move(a, t, dt, foe) {
     const u = clamp((t - on.t) / on.d, 0, 1), e = t - on.t;
     switch (on.kind) {
       case 'kick': pose.lRx = u < 0.35 ? 0.9 : -1.25; pose.rx = -0.08; pose.aLz = -1.1; pose.aRz = 0.8; break;
+      case 'heel': pose.ry = Math.PI; pose.lRx = e < 0.16 ? -0.55 : 1.5; pose.lLx = 0; pose.rx = e < 0.16 ? 0 : 0.28; pose.hy = on.s * -0.7; pose.aLz = -1.3; pose.aRz = 1.3; rate = 32; break;
       case 'spin': pose.ry = a.h + on.s * TAU * smooth(u); pose.aLz = -1.2; pose.aRz = 1.2; rate = 60; break;
       case 'fall': pose.rz = on.s * 1.35 * smooth(e / 0.3); pose.y = 0.12; pose.lLx = pose.lRx = 0; pose.aLz = -1.9; pose.aRz = 1.9; break;
       case 'dizzy': pose.ry = on.s * Math.min(e * 5, TAU * 1.5); pose.hy = Math.sin(e * 9) * 0.5; pose.lLx = pose.lRx = 0; break;
