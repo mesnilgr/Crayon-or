@@ -2,6 +2,7 @@
 import { Stadium, FIELD, SHOTS, KEEPERS } from './stadium.js';
 import { planAttack } from './attack.js';
 import { Pad } from './pad.js';
+import { Dribble, PLAY } from './dribble.js';
 import { Sheet, pen } from './sheet.js';
 import { Sound } from './audio.js';
 import { Store, newPlayer, SHIRTS } from './store.js';
@@ -24,7 +25,7 @@ const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion:
 
 const store = new Store();
 const snd = new Sound();
-let stadium, pad, sheet;
+let stadium, pad, sheet, dribble;
 let lang = store.s.lang;
 let t = T[lang];
 let G = { on: false };
@@ -73,8 +74,9 @@ function boot() {
   try { stadium = new Stadium($('gl')); } catch (e) { fatal(); console.error(e); return; }
   $('fatal').hidden = true;
   pad = new Pad($('ink'), stadium, snd);
+  dribble = new Dribble($('ink'), stadium, snd); dribble.quick = !!reduced;
   snd.on = store.s.sound; snd.voiceOn = store.s.voice; snd.lang = lang;
-  wirePad();
+  wirePad(); wireDribble();
   pen.only = !!store.s.penOnly; pen.onRefuse = () => toast(t.takePen);
   wireUi();
   resize();
@@ -102,12 +104,13 @@ function frame(now) {
 function tick(dt, draw = true) {
   runTimers(dt);
   if (G.on && G.rafale && G.rafale.live) rafaleTick(dt);
+  dribble.update(dt);
   stadium.update(dt);
   pad.update(dt);
-  if (draw) { stadium.render(); pad.draw(); }
+  if (draw) { stadium.render(); pad.draw(); dribble.draw(); }
 }
 /** Fast-forward the game without drawing (used by the automatic play tests). */
-function run(seconds, dt = 1 / 30) { for (let s = 0; s < seconds; s += dt) tick(dt, false); stadium.render(); pad.draw(); }
+function run(seconds, dt = 1 / 30) { for (let s = 0; s < seconds; s += dt) tick(dt, false); stadium.render(); pad.draw(); dribble.draw(); }
 function loop(on) { running = on; if (on) { lastT = performance.now(); requestAnimationFrame(frame); } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { running = false; snd.hush(); } else if (window.__booted && !window.__manual && !running) loop(true); });
 
@@ -122,7 +125,8 @@ function layoutPad() {
   const c = $('coach').getBoundingClientRect(), b = $('bottom').getBoundingClientRect();
   const compact = H <= 520;
   const top = c.bottom + 8, bottom = compact ? H - 8 : b.top - 6;
-  pad.setRect({ x: 8, y: top, w: W - 16, h: Math.max(120, bottom - top) });
+  const r = { x: 8, y: top, w: W - 16, h: Math.max(120, bottom - top) };
+  pad.setRect(r); dribble.setRect(r);
 }
 
 // ------------------------------------------------------------------ home
@@ -145,7 +149,7 @@ function renderHome() {
   document.title = t.title;
   $('homeTitle').textContent = t.title; $('homeTag').textContent = t.tagline;
   $('navSeason').textContent = t.season; $('navAlbum').textContent = t.album; $('navParents').textContent = t.parents;
-  $('btnShowLabel').textContent = t.showMe;
+  $('btnShowLabel').textContent = t.showMe; $('navTryTag').textContent = t.tryNew; $('navTryLabel').textContent = t.tryDribble;
   for (const sp of $('langSwitch').children) sp.classList.toggle('on', sp.dataset.l === lang);
   const box = $('players'); box.replaceChildren();
   store.s.players.forEach((p, i) => {
@@ -191,6 +195,7 @@ function wireUi() {
   $('navSeason').addEventListener('click', () => { snd.unlock(); snd.tap(); openSeason(); });
   $('navAlbum').addEventListener('click', () => { snd.unlock(); snd.tap(); openAlbum(); });
   $('navParents').addEventListener('click', () => { snd.unlock(); snd.tap(); openParents(); });
+  $('navTry').addEventListener('click', () => { snd.unlock(); snd.tap(); startTrial(); });
   $('panelBack').addEventListener('click', () => { snd.tap(); show('home'); renderHome(); });
   $('btnHome').addEventListener('click', () => { snd.tap(); askQuit(); });
   $('btnSound').addEventListener('click', () => { store.s.sound = !store.s.sound; snd.on = store.s.sound; if (!snd.on) snd.hush(); store.save(); syncSound(); snd.tap(); });
@@ -414,7 +419,7 @@ function leaveMatch() {
   store.save();
   clearTimers();
   G = { on: false };
-  pad.end(); snd.hush(); hideBanner();
+  pad.end(); dribble.stop(); snd.hush(); hideBanner();
   stadium.endKick('orbit'); stadium.chalkHide(); stadium.ball.visible = true; stadium.ballPlace(0, FIELD.spotZ);
   $('hud').hidden = true; $('timebar').hidden = true;
   show('home'); renderHome();
@@ -501,6 +506,7 @@ function runText(it) {
 }
 
 function showMe() {
+  if (G.on && G.trial) return trialShow();
   if (!G.on || G.phase !== 'write' || !pad.active) return;
   const s = pad.slot; if (!s || s.done) return;
   s.peeked = true; $('model').classList.remove('gone');
@@ -558,6 +564,82 @@ function wirePad() {
       pad.on.pick = (i) => { cancel(tm); coachSay(i === bestI ? t.pickSame : t.pickOk); later(go, 900); };
     } else later(() => kick(prec), it.type === 'glyph' ? 450 : 700);
   };
+}
+
+// ------------------------------------------------------------------ trial: the letter becomes the dribble
+// A side mode to try an idea out: tracing the letter IS the dribble. It writes nothing in the season or the album.
+function trialRounds() {
+  const word = lang === 'en' ? 'solo' : 'sol';
+  return [...['l', 's', 'o'].flatMap((c) => ['guide', 'fade', 'memo'].map((help) => ({ text: c, help }))), { text: word, help: 'fade' }, { text: word, help: 'memo' }];
+}
+function startTrial() {
+  snd.unlock();
+  clearTimers();
+  const pl = store.pl;
+  G = { on: true, free: true, trial: true, w: pl.pos.w, d: pl.pos.d, items: [], i: 0, goals: 0, letters: 0, cards: [], t0: performance.now(), phase: 'write', rounds: trialRounds(), r: 0 };
+  enterPlay();
+  pad.end(); stadium.chalkHide();
+  dribble.lefty = pl.hand === 'L';
+  snd.whistle();
+  trialRound();
+}
+function trialChain(done) {
+  const c = $('chain'); c.replaceChildren();
+  [...G.rounds[G.r].text].forEach((ch, i) => c.append(el('span', { class: 'mv' + (i < done ? ' on' : ''), text: t.moves[PLAY[ch].move] })));
+}
+function trialRound() {
+  if (!G.on || !G.trial) return;
+  const R = G.rounds[G.r];
+  if (!R) return trialEnd();
+  const word = [...R.text].length > 1, memo = R.help === 'memo';
+  G.phase = 'write';
+  hideBanner(); $('hud').classList.remove('kicking'); $('timebar').hidden = true;
+  setPips(0); trialChain(0);
+  $('stepLabel').textContent = `${t.dribble.step} · ${G.r + 1} / ${G.rounds.length}`;
+  dribble.begin(R.text, R.help, { demo: G.r === 0 });
+  if (word) setModelText(R.text, '', 0); else setModelGlyph(R.text, memo);
+  coachSay(word ? (memo ? t.dribble.wordMemo : t.dribble.word) : memo ? t.dribble.memo.replace('{c}', R.text) : R.help === 'fade' ? t.dribble.fade : G.r === 0 ? t.dribble.intro : cue(R.text, lang), true);
+}
+function trialShow() {
+  if (!dribble.showRoad()) return;
+  $('model').classList.remove('gone');
+  coachSay(cue(dribble.L.ch, lang), true);
+}
+function trialEnd() {
+  const n = G.goals;
+  clearTimers();
+  snd.whistle(true); later(() => snd.fanfare(), 500);
+  dribble.stop(); hideBanner();
+  stadium.endKick('orbit'); stadium.ball.visible = true; stadium.ballPlace(0, FIELD.spotZ);
+  stadium.cheer(1); stadium.confetti();
+  $('hud').hidden = true;
+  G = { on: false };
+  card(el('h2', { text: t.dribble.endTitle }), el('div', { class: 'trophy', 'aria-hidden': 'true', text: '⚽' }), el('p', { text: t.dribble.endText.replace('{n}', n) }), el('p', { class: 'tip', text: t.dribble.endTip }),
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn', text: t.dribble.again, onclick: () => { snd.tap(); closeCard(); startTrial(); } }),
+      el('button', { class: 'btn ghost', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } })));
+}
+function wireDribble() {
+  const D = dribble;
+  D.on.touch = () => snd.unlock();
+  D.on.hint = (kind) => { coachSay(t.dribble.hint[kind]); if (kind === 'way') $('model').classList.remove('gone'); };
+  D.on.passed = () => { snd.star(); snd.crowd(0.9, 0.12); };
+  D.on.letter = (i) => {
+    G.letters++; trialChain(i + 1);
+    const R = G.rounds[G.r];
+    if ([...R.text].length > 1) setModelText(R.text, '', i + 1);
+  };
+  D.on.shoot = () => { G.phase = 'shot'; $('hud').classList.add('kicking'); };
+  D.on.strike = () => snd.kick();
+  D.on.goal = () => {
+    const R = G.rounds[G.r], word = [...R.text].length > 1;
+    snd.net(); snd.goal();
+    G.goals++;
+    $('hudA').textContent = G.goals; const sp = document.querySelector('.scorepill'); sp.classList.remove('bump'); void sp.offsetWidth; sp.classList.add('bump');
+    stadium.setScore({ home: playerShort(), away: keeperShort(G.w), a: G.goals, b: 0, note: '' });
+    banner(t.goal, word ? t.dribble.goalWord.replace('{w}', R.text) : t.dribble.goal[R.text]);
+  };
+  D.on.next = () => { if (!G.on || !G.trial) return; G.r++; trialRound(); };
 }
 
 // ---- the penalty
@@ -836,7 +918,7 @@ function rafaleEnd() {
 }
 
 // ------------------------------------------------------------------ go
-window.CrayonDor = { store, get stadium() { return stadium; }, get pad() { return pad; }, get G() { return G; }, tick, run, loop, startMatch, startPractice, nextItem, kick, endKick, setLang, renderHome, snd };
+window.CrayonDor = { store, get stadium() { return stadium; }, get pad() { return pad; }, get dribble() { return dribble; }, startTrial, get G() { return G; }, tick, run, loop, startMatch, startPractice, nextItem, kick, endKick, setLang, renderHome, snd };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({ t: store.s.t }));
 if (hot && hot.ready) { hot.ready(() => boot()); setTimeout(boot, 2500); } else boot();

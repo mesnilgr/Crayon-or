@@ -114,10 +114,10 @@ export class Stadium {
     outer.rotation.x = -Math.PI / 2; outer.position.y = -0.03; s.add(outer);
     // white lines
     const lineM = new THREE.MeshStandardMaterial({ color: '#f7f9f3', roughness: 1, envMapIntensity: 0.2 });
-    const line = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineM); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.008, z); m.receiveShadow = true; s.add(m); };
+    const line = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineM); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.008, z); m.receiveShadow = true; s.add(m); return m; };
     line(0, 0, 70, 0.11); line(-9, 4.6, 0.11, 9.2); line(9, 4.6, 0.11, 9.2); line(0, 9.2, 18.11, 0.11);
-    line(0, 27, 70, 0.11);
-    { const c = new THREE.Mesh(new THREE.RingGeometry(5.94, 6.05, 64), lineM); c.rotation.x = -Math.PI / 2; c.position.set(0, 0.008, 27); s.add(c); }
+    this.midMarks = [line(0, 27, 70, 0.11)]; // centre line and circle: hidden while a long word is written across them
+    { const c = new THREE.Mesh(new THREE.RingGeometry(5.94, 6.05, 64), lineM); c.rotation.x = -Math.PI / 2; c.position.set(0, 0.008, 27); s.add(c); this.midMarks.push(c); }
     line(-4.2, 1.7, 0.11, 3.4); line(4.2, 1.7, 0.11, 3.4); line(0, 3.4, 8.51, 0.11);
     { const spot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), lineM); spot.rotation.x = -Math.PI / 2; spot.position.set(0, 0.008, FIELD.spotZ); s.add(spot); }
     // goal frame
@@ -744,7 +744,7 @@ export class Stadium {
     }
     this.ball.position.copy(this.ballPos);
     // net
-    const inPlay = this.mode === 'kick' && this.kickState && this.kickState.phase === 'net';
+    const inPlay = !!this.netBall || (this.mode === 'kick' && this.kickState && this.kickState.phase === 'net'); // netBall: a goal scored outside a penalty
     if (inPlay || this.net.energy > 0.02 || this.netWarm > 0) { this.net.step(Math.min(dt, 0.02), inPlay ? this.ballPos : null, FIELD.ballR); this.netWarm = inPlay ? 1.5 : Math.max(0, (this.netWarm || 0) - dt); }
     // trail behind a flying ball
     const flying = this.mode === 'kick' && this.kickState && this.kickState.phase === 'fly';

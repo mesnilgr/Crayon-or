@@ -115,6 +115,9 @@ h1, h2, h3 { font-family: var(--display); font-weight: 400; margin: 0; text-wrap
 .navrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nav { background: rgba(11, 23, 48, 0.9); border: 2px solid rgba(255, 255, 255, 0.3); border-radius: 16px; padding: 12px 6px; font-family: var(--display); font-size: clamp(14px, 3.9vw, 18px); min-height: 50px; }
 .nav:active { background: var(--navy-3); }
+.trybtn { display: flex; align-items: center; justify-content: center; gap: 10px; background: rgba(11, 23, 48, 0.9); border: 2px dashed var(--gold); border-radius: 16px; padding: 8px 12px; font-family: var(--display); font-size: clamp(14px, 3.9vw, 18px); min-height: 50px; line-height: 1.15; }
+.trybtn:active { background: var(--navy-3); }
+.trybtn .tag { flex: none; background: var(--gold); color: var(--navy); border-radius: 999px; padding: 3px 9px 4px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
 
 /* ---------- panel (season, letters, parents) ---------- */
 #panel { background: rgba(8, 18, 40, 0.86); justify-content: center; }

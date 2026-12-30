@@ -20,7 +20,7 @@ export const T = {
     duelTip: { b: 'b commence par le poteau.', d: 'd commence par le ballon.', p: 'p commence par le poteau.', q: 'q commence par le ballon.' },
     // kick
     goal: 'BUT !', goldenGoal: 'BUT EN OR !',
-    moves: { pass: 'Passe', long: 'Transversale', heel: 'Talonnade', rabona: 'Foulard', crochet: 'Crochet', roulette: 'Roulette', pont: 'Petit pont', sombrero: 'Sombrero', onetwo: 'Une-deux', sprint: 'Accélération', shot: 'Tir', volley: 'Volée', header: 'Tête', bicycle: 'Retourné' },
+    moves: { pass: 'Passe', long: 'Transversale', heel: 'Talonnade', rabona: 'Foulard', crochet: 'Crochet', roulette: 'Roulette', pont: 'Petit pont', sombrero: 'Sombrero', onetwo: 'Une-deux', sprint: 'Accélération', slalom: 'Slalom', shot: 'Tir', volley: 'Volée', header: 'Tête', bicycle: 'Retourné' },
     finishes: { rabona: 'Coup du foulard !', volley: 'Reprise de volée !', header: 'Quel coup de tête !', bicycle: 'Retourné acrobatique !' }, lobbed: 'Lob du gardien !',
     shots: { lucarne: 'En pleine lucarne !', ras: 'Frappe à ras de terre !', enroule: 'Frappe enroulée !', panenka: 'Panenka !', pont: 'Petit pont !', canon: 'Boulet de canon !', barre: 'Barre rentrante !' },
     cardUp: { 1: 'Carte bronze', 3: 'Carte argent', 4: 'Carte en or' },
@@ -54,6 +54,15 @@ export const T = {
     language: 'Langue', voice: 'Voix du coach', sound: 'Sons', unlock: 'Ouvrir tous les matchs', reset: 'Tout effacer pour ce joueur', resetAsk: 'Effacer tous les progrès et les photos de ce joueur ?', yes: 'Oui, effacer', no: 'Non',
     locked: 'Ce match s’ouvre quand le précédent est joué.',
     loadFail: 'Le stade n’a pas pu se charger. Vérifie la connexion puis recharge la page.',
+    // trial: the letter becomes the dribble
+    tryDribble: 'Essai : le dribble des lettres', tryNew: 'Nouveau',
+    dribble: {
+      step: 'Essai', intro: 'Pars du ballon et suis la route : ton joueur dribble !', fade: 'La route s’efface. Pars du ballon.', memo: 'Plus de route ! Trace le {c} de mémoire.',
+      word: 'Le mot entier : une lettre, un dribble !', wordMemo: 'Le mot entier, de mémoire !',
+      hint: { start: 'Pars du ballon.', end: 'On part de l’autre bout : du ballon !', way: 'Regarde les flèches : c’est par là.' },
+      goal: { l: 'Accélération en l !', s: 'Slalom en s !', o: 'Roulette en o !' }, goalWord: 'Le mot « {w} » !',
+      endTitle: 'Fin de l’essai !', endText: '{n} buts marqués en traçant tes lettres.', endTip: 'Ici, le geste se fait en très grand. Sur ta feuille, tu l’écris en petit.', again: 'Rejouer',
+    },
   },
   en: {
     title: 'Golden Pencil', tagline: 'Write like a champion',
@@ -73,7 +82,7 @@ export const T = {
     powerLabel: 'letters to shoot', extraTime: 'Extra time!', duel: 'The duel',
     duelTip: { b: 'b starts with the post.', d: 'd starts with the ball.', p: 'p starts with the post.', q: 'q starts with the ball.' },
     goal: 'GOAL!', goldenGoal: 'GOLDEN GOAL!',
-    moves: { pass: 'Pass', long: 'Switch', heel: 'Backheel', rabona: 'Rabona', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
+    moves: { pass: 'Pass', long: 'Switch', heel: 'Backheel', rabona: 'Rabona', crochet: 'Cut', roulette: 'Roulette', pont: 'Nutmeg', sombrero: 'Rainbow', onetwo: 'One-two', sprint: 'Sprint', slalom: 'Slalom', shot: 'Shot', volley: 'Volley', header: 'Header', bicycle: 'Bicycle kick' },
     finishes: { rabona: 'Rabona!', volley: 'What a volley!', header: 'What a header!', bicycle: 'Bicycle kick!' }, lobbed: 'Chipped the keeper!',
     shots: { lucarne: 'Top corner!', ras: 'Low and hard!', enroule: 'What a curler!', panenka: 'Panenka!', pont: 'Nutmeg!', canon: 'Rocket shot!', barre: 'In off the bar!' },
     cardUp: { 1: 'Bronze card', 3: 'Silver card', 4: 'Gold card' },
@@ -101,6 +110,15 @@ export const T = {
     language: 'Language', voice: 'Coach voice', sound: 'Sounds', unlock: 'Open every match', reset: 'Erase everything for this player', resetAsk: 'Erase all progress and photos for this player?', yes: 'Yes, erase', no: 'No',
     locked: 'This match opens once the one before is played.',
     loadFail: 'The stadium could not load. Check the connection, then reload the page.',
+    // trial: the letter becomes the dribble
+    tryDribble: 'Try it: letter dribble', tryNew: 'New',
+    dribble: {
+      step: 'Trial', intro: 'Start on the ball and follow the road: your player dribbles!', fade: 'The road is fading. Start on the ball.', memo: 'No road now! Trace the {c} from memory.',
+      word: 'The whole word: one letter, one dribble!', wordMemo: 'The whole word, from memory!',
+      hint: { start: 'Start on the ball.', end: 'We start from the other end: on the ball!', way: 'Look at the arrows: this way.' },
+      goal: { l: 'A sprint shaped like l!', s: 'A slalom shaped like s!', o: 'A roulette shaped like o!' }, goalWord: 'The word “{w}”!',
+      endTitle: 'End of the trial!', endText: '{n} goals scored by tracing your letters.', endTip: 'Here the movement is very big. On your sheet, you write it small.', again: 'Play again',
+    },
   },
 };
 

@@ -366,7 +366,7 @@ export class Chibi {
   apply() {
     const c = this.cur;
     this.root.position.set(c.x, c.y, c.z);
-    this.root.rotation.set(0, c.ry, 0);
+    this.root.rotation.set(this.tilt || 0, c.ry, 0); // tilt: lean towards the top of the screen, for a view from straight above
     this.body.rotation.set(c.rx, 0, c.rz);
     this.armL.rotation.set(c.aLx, 0, c.aLz); this.armR.rotation.set(c.aRx, 0, c.aRz);
     this.legL.rotation.set(c.lLx, 0, c.lLz); this.legR.rotation.set(c.lRx, 0, c.lRz);
