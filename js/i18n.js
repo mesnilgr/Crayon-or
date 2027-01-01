@@ -35,7 +35,10 @@ export const T = {
     onScreen: 'Écrire ici au stylet', onPaper: 'C’est fait sur papier', sheetUndo: 'Annuler le trait', sheetClear: 'Page blanche', sheetPlan: { five: 'Écris 5 fois', sizes: 'En grand, en moyen, en petit', copy: 'Recopie', dictation: 'Écoute et écris', free: 'Écris, puis choisis la plus belle' },
     midReward: 'À la clé : une grande action !', listen: 'Écouter', reveal: 'J’ai écrit, montre-moi', compare: 'Compare avec ta feuille. Tu peux l’écrire encore une fois.',
     sayLetter: 'La lettre {c}.', sayCapital: 'La lettre {c}, en majuscule.', sayDigit: 'Le chiffre {c}.', papers: 'Missions papier par match',
-    paperTitle: 'Mission papier', paperDone: 'C’est fait !', paperPhoto: 'Prendre ma feuille en photo', paperNoPhoto: 'C’est fait, sans photo', paperStar: 'Touche ta plus belle lettre sur la photo !', paperStarOk: 'Elle est magnifique !', paperShoot: 'Tirer le penalty en or', paperRetake: 'Reprendre la photo', paperFail: 'Cette photo ne s’ouvre pas. Essaie encore.', paperNoSave: 'Photo non gardée : la mémoire du navigateur est pleine ou bloquée.', bookEmpty: 'Ton cahier est vide. Prends ta feuille en photo à la fin d’un match !', bookHint: 'Tes feuilles, de la plus récente à la plus ancienne. Les photos restent sur cet appareil.', bookShare: 'Enregistrer / partager', bookSaved: 'Photo téléchargée', bookShareFail: 'Le partage n’a pas marché. Essaie encore.', bookDelete: 'Effacer cette photo', bookDeleteAsk: 'Effacer cette photo pour toujours ?', paperSkip: 'Pas de papier aujourd’hui',
+    paperTitle: 'Mission papier', paperDone: 'C’est fait !', paperPhoto: 'Prendre ma feuille en photo', paperNoPhoto: 'C’est fait, sans photo', paperStar: 'Touche ta plus belle lettre sur la photo !', paperStarOk: 'Elle est magnifique !', paperShoot: 'Tirer le penalty en or', paperRetake: 'Reprendre la photo', paperFail: 'Cette photo ne s’ouvre pas. Essaie encore.', paperNoSave: 'Photo non gardée : la mémoire du navigateur est pleine ou bloquée.', bookEmpty: 'Ton cahier est vide. Dès que tu écris, ta feuille du jour apparaît ici.', bookHint: 'Tes feuilles du jour et tes photos, de la plus récente à la plus ancienne. Elles restent sur cet appareil.', bookShare: 'Enregistrer / partager', bookSaved: 'Image téléchargée', bookShareFail: 'Le partage n’a pas marché. Essaie encore.', bookDelete: 'Effacer cette photo', bookDeleteAsk: 'Effacer cette photo pour toujours ?', paperSkip: 'Pas de papier aujourd’hui',
+    // the white page of the day
+    dayTitle: 'La feuille du jour', dayLabel: 'Feuille du jour', dayMine: 'Ma feuille du jour', daySee: 'Voir la feuille', dayAll: 'Toutes les feuilles', dayToday: 'Aujourd’hui', yourChild: 'votre enfant',
+    dayText: 'Tout ce que {name} a écrit dans le jeu, en noir sur blanc. Elle se remplit toute seule.', dayEmpty: 'Dès que {name} écrit dans le jeu, son écriture apparaît ici, en noir sur blanc.', dayNoSave: 'Ce navigateur ne peut pas garder la feuille. Enregistrez-la ou partagez-la maintenant.',
     paperGlyph: 'Prends ton crayon. Écris cette lettre 5 fois sur ta feuille, puis entoure la plus belle.', paperGlyphs: 'Prends ton crayon. Écris chaque lettre 3 fois sur ta feuille, puis entoure les plus belles.', paperMove: 'Prends ton crayon. Trace chaque geste 5 fois sur ta feuille, en grand.',
     paperWords: 'Prends ton crayon. Écris deux de ces mots sur ta feuille.', paperSentence: 'Prends ton crayon. Recopie cette phrase sur ta feuille.',
     paperTips: ['Pince ton crayon entre le pouce et l’index ; il se repose sur le majeur.', 'Penche un peu ta feuille, et tiens-la avec l’autre main.', 'Chaque lettre se pose sur la ligne, comme un joueur sur la pelouse.', 'Laisse la place d’un ballon entre deux mots.'],
@@ -51,7 +54,7 @@ export const T = {
     // players
     player: 'Joueur', addPlayer: 'Ajouter un joueur', name: 'Prénom', number: 'Numéro', shirtColor: 'Maillot', hand: 'Main qui écrit', right: 'Droite', left: 'Gauche',
     pace: 'Rythme', pace1: 'Découverte : 16 semaines', pace2: 'Turbo : 8 semaines (enfant qui écrit déjà)', reps: 'Lettres pour un but', remove: 'Retirer ce joueur', save: 'Enregistrer',
-    language: 'Langue', voice: 'Voix du coach', sound: 'Sons', unlock: 'Ouvrir tous les matchs', reset: 'Tout effacer pour ce joueur', resetAsk: 'Effacer tous les progrès et les photos de ce joueur ?', yes: 'Oui, effacer', no: 'Non',
+    language: 'Langue', voice: 'Voix du coach', sound: 'Sons', unlock: 'Ouvrir tous les matchs', reset: 'Tout effacer pour ce joueur', resetAsk: 'Effacer tous les progrès, les feuilles et les photos de ce joueur ?', yes: 'Oui, effacer', no: 'Non',
     locked: 'Ce match s’ouvre quand le précédent est joué.',
     loadFail: 'Le stade n’a pas pu se charger. Vérifie la connexion puis recharge la page.',
     // trial: the letter becomes the dribble
@@ -101,7 +104,10 @@ export const T = {
     onScreen: 'Write here with a stylus', onPaper: 'Done on paper', sheetUndo: 'Undo last line', sheetClear: 'Blank page', sheetPlan: { five: 'Write it 5 times', sizes: 'Big, medium, small', copy: 'Copy it', dictation: 'Listen and write', free: 'Write, then choose your best' },
     midReward: 'Your prize: a great big attack!', listen: 'Listen', reveal: 'I wrote it, show me', compare: 'Compare with your paper. You can write it once more.',
     sayLetter: 'The letter {c}.', sayCapital: 'Capital {c}.', sayDigit: 'The number {c}.', papers: 'Paper missions per match',
-    paperTitle: 'Paper mission', paperDone: 'Done!', paperPhoto: 'Take a photo of my page', paperNoPhoto: 'Done, no photo', paperStar: 'Tap your best letter on the photo!', paperStarOk: 'It is beautiful!', paperShoot: 'Take the golden penalty', paperRetake: 'Take it again', paperFail: 'That photo will not open. Try again.', paperNoSave: 'Photo not kept: the browser storage is full or blocked.', bookEmpty: 'Your notebook is empty. Take a photo of your page at the end of a match!', bookHint: 'Your pages, newest first. Photos stay on this device.', bookShare: 'Save / share', bookSaved: 'Photo downloaded', bookShareFail: 'Sharing did not work. Try again.', bookDelete: 'Delete this photo', bookDeleteAsk: 'Delete this photo forever?', paperSkip: 'No paper today',
+    paperTitle: 'Paper mission', paperDone: 'Done!', paperPhoto: 'Take a photo of my page', paperNoPhoto: 'Done, no photo', paperStar: 'Tap your best letter on the photo!', paperStarOk: 'It is beautiful!', paperShoot: 'Take the golden penalty', paperRetake: 'Take it again', paperFail: 'That photo will not open. Try again.', paperNoSave: 'Photo not kept: the browser storage is full or blocked.', bookEmpty: 'Your notebook is empty. As soon as you write, your page of the day shows up here.', bookHint: 'Your pages of the day and your photos, newest first. They stay on this device.', bookShare: 'Save / share', bookSaved: 'Picture downloaded', bookShareFail: 'Sharing did not work. Try again.', bookDelete: 'Delete this photo', bookDeleteAsk: 'Delete this photo forever?', paperSkip: 'No paper today',
+    // the white page of the day
+    dayTitle: 'The page of the day', dayLabel: 'Page of the day', dayMine: 'My page of the day', daySee: 'See the page', dayAll: 'All the pages', dayToday: 'Today', yourChild: 'your child',
+    dayText: 'Everything {name} wrote in the game, black on white. It fills up by itself.', dayEmpty: 'As soon as {name} writes in the game, the writing shows up here, black on white.', dayNoSave: 'This browser cannot keep the page. Save it or share it now.',
     paperGlyph: 'Take your pencil. Write this letter 5 times on your paper, then circle your best one.', paperGlyphs: 'Take your pencil. Write each letter 3 times on your paper, then circle your best ones.', paperMove: 'Take your pencil. Draw each move 5 times on your paper, nice and big.',
     paperWords: 'Take your pencil. Write two of these words on your paper.', paperSentence: 'Take your pencil. Copy this sentence on your paper.',
     paperTips: ['Pinch your pencil between thumb and pointer; it rests on the middle finger.', 'Tilt your paper a little, and hold it with your other hand.', 'Every letter sits on the line, like a player on the grass.', 'Leave room for one ball between two words.'],
@@ -113,7 +119,7 @@ export const T = {
     customWord: 'Write any word', customPlaceholder: 'your name, mom…', write: 'Write',
     player: 'Player', addPlayer: 'Add a player', name: 'First name', number: 'Number', shirtColor: 'Shirt', hand: 'Writing hand', right: 'Right', left: 'Left',
     pace: 'Pace', pace1: 'Discovery: 16 weeks', pace2: 'Turbo: 8 weeks (child who already writes)', reps: 'Letters for one goal', remove: 'Remove this player', save: 'Save',
-    language: 'Language', voice: 'Coach voice', sound: 'Sounds', unlock: 'Open every match', reset: 'Erase everything for this player', resetAsk: 'Erase all progress and photos for this player?', yes: 'Yes, erase', no: 'No',
+    language: 'Language', voice: 'Coach voice', sound: 'Sounds', unlock: 'Open every match', reset: 'Erase everything for this player', resetAsk: 'Erase all progress, pages and photos for this player?', yes: 'Yes, erase', no: 'No',
     locked: 'This match opens once the one before is played.',
     loadFail: 'The stadium could not load. Check the connection, then reload the page.',
     // trial: the letter becomes the dribble
@@ -137,7 +143,7 @@ export const T = {
 /** The parents' corner, as short readable sections. */
 export const PARENTS = {
   fr: {
-    title: 'Coin des parents',
+    title: 'Coin des parents', leadTitle: 'Le programme',
     lead: 'Un programme d’écriture script construit comme le ferait un ergothérapeute : 15 minutes par jour, 6 jours sur 7, pendant 16 semaines. Le but est toujours marqué : l’enfant recommence jusqu’à réussir, avec de plus en plus d’aide si besoin, jamais de « faux ».',
     planTitle: 'La saison en 16 semaines',
     milestones: [['Semaine 1', 'les six gestes de base'], ['Semaines 2 à 7', 'les 26 minuscules, par familles de gestes'], ['Semaines 8 à 10', 'les majuscules et les chiffres'], ['Semaines 11 et 12', 'les mots, les accents, la ponctuation'], ['Semaines 13 et 14', 'les phrases'], ['Semaines 15 et 16', 'la vitesse, puis la finale']],
@@ -158,7 +164,7 @@ export const PARENTS = {
     stats: { days: 'jours d’entraînement', minutes: 'minutes', goals: 'buts', letters: 'lettres écrites', cards: 'cartes (bronze, argent, or)', rafale: 'record de rafale' },
   },
   en: {
-    title: 'Parents’ corner',
+    title: 'Parents’ corner', leadTitle: 'The programme',
     lead: 'A print-handwriting programme built the way an occupational therapist would: 15 minutes a day, 6 days a week, for 16 weeks. The goal always goes in: the child tries again until it works, with more and more help if needed, and never a “wrong”.',
     planTitle: 'The season in 16 weeks',
     milestones: [['Week 1', 'the six basic moves'], ['Weeks 2 to 7', 'the 26 lowercase letters, by movement family'], ['Weeks 8 to 10', 'capitals and digits'], ['Weeks 11 and 12', 'words, marks and punctuation'], ['Weeks 13 and 14', 'sentences'], ['Weeks 15 and 16', 'speed, then the final']],

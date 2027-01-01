@@ -350,6 +350,20 @@ export class Stadium {
     this.tween = { from: { pos: this.cam.pos.clone(), quat: this.cam.quat.clone(), fov: this.cam.fov }, to, t: 0, dur: Math.max(0.001, dur), ease, lift, done };
   }
 
+  /**
+   * The stylus lands while the camera is still moving: stop it at once, where it was going, where it is or where
+   * it came from, whichever scores lowest. score() is read with the camera standing there.
+   */
+  settle(score) {
+    const tw = this.tween; if (!tw) return;
+    const here = { pos: this.cam.pos.clone(), quat: this.cam.quat.clone(), fov: this.cam.fov };
+    const stand = (c) => { this.cam.pos.copy(c.pos); this.cam.quat.copy(c.quat); this.cam.fov = c.fov; this.applyCam(); };
+    let best = tw.to, low = Infinity;
+    for (const c of [tw.to, here, tw.from]) { stand(c); const d = score(); if (d < low - 1e-6) { low = d; best = c; } }
+    this.tween = null;
+    stand(best);
+  }
+
   applyCam() {
     const c = this.camera;
     c.position.copy(this.cam.pos);

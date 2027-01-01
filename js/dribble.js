@@ -9,6 +9,8 @@ import { glyph, layout, LETTER_GAP } from './letters.js';
 import { Tracer } from './tracer.js';
 import { pen } from './sheet.js';
 import { FIELD, SHOTS } from './stadium.js';
+import { Nib } from './ink.js';
+import { roomy, lookAt, midHeight } from './desk.js';
 
 const END_Z = 10.4;  // where the writing line stops: just outside the penalty area
 const MID = 1.9;     // metres on the pitch per letter unit at the middle size (1 at the mini size, as in the matches)
@@ -120,8 +122,8 @@ export class Dribble {
     this.live = false; this.phase = 'idle'; this.slots = []; this.cur = 0; this.parts = []; this.fly = [];
     this.size = 'mini'; this.S = 1; this.K = 0.32; this.px = 130; this.width = 0; this.Z0 = END_Z; this.XB = 0.5; this.gaps = []; this.style = '';
     this.foes = []; this.mates = []; this.cones = []; // players and cones, kept from one round to the next
-    this.on = {}; // callbacks: touch, hint(kind), need(kind), pass(kind), passed(kind), letter(i), shoot, strike, goal, next
-    this.pointer = null; this.sess = null; this.demo = null; this.shot = null;
+    this.on = {}; // callbacks: touch, hint(kind), need(kind), pass(kind), passed(kind), letter(i), ink(what), shoot, strike, goal, next
+    this.pointer = null; this.sess = null; this.demo = null; this.shot = null; this.nib = null; this.lineNo = 0; this.text = ''; this.pxu = 100;
     this.lefty = false; this.quick = false; this.dirty = false;
     this.t = 0; this.tp = 0; this.roadA = 0; this.paintT = 0;
     this.me = { x: 0, z: 0, h: 0, ph: 0 };
@@ -147,7 +149,9 @@ export class Dribble {
   world(X, Y) { return { x: this.XB - Y * this.S, z: this.Z0 - X * this.S }; }
   /** A point of letter L, in the letter's own coordinates -> the pitch. */
   wpt(L, p) { return this.world(L.x + p.x, p.y); }
-  toLocal(e) { const r = this.cv.getBoundingClientRect(), w = this.st.ground(e.clientX - r.left, e.clientY - r.top); return { x: (this.Z0 - w.z) / this.S - this.L.x, y: (this.XB - w.x) / this.S }; }
+  /** A point of the screen -> the writing line, and -> the letter being written. */
+  toLine(x, y) { const r = this.cv.getBoundingClientRect(), w = this.st.ground(x - r.left, y - r.top); return { x: (this.Z0 - w.z) / this.S, y: (this.XB - w.x) / this.S }; }
+  toLocal(e) { const p = this.toLine(e.clientX, e.clientY); p.x -= this.L.x; return p; }
 
   setRect(r) { this.rect = r; if (this.live && this.phase === 'trace' && !this.st.tween) this.st.snapShot(this.frame()); }
 
@@ -163,7 +167,7 @@ export class Dribble {
     if (!lay.slots.length) return false;
     if (lay.slots.length > 1 && size === 'giant') size = 'mid';
     const giant = size === 'giant', S = giant ? GIANT[lay.slots[0].ch] || GIANT_ANY : size === 'mid' ? MID : 1;
-    this.live = true; this.cur = 0; this.size = size; this.S = S; this.K = giant ? 1 : (0.3 * S) / 0.95; this.px = px; this.style = shot;
+    this.live = true; this.cur = 0; this.lineNo++; this.text = text; this.size = size; this.S = S; this.K = giant ? 1 : (0.3 * S) / 0.95; this.px = px; this.style = shot;
     this.ps = clamp(0.62 * S, 0.62, 1); // the players are about as tall as a letter at the mini size, life-size from the middle size up
     this.X0 = giant ? -2.4 : lay.slots.length === 1 ? -Math.max(1.0, 4.1 - lay.width) : -1.0; // where the writing lines start
     this.width = lay.width; this.Z0 = END_Z + lay.width * S; this.XB = 0.5 * S; this.gaps = lay.gaps || []; this.roadA = 0; this.fly = [];
@@ -326,7 +330,7 @@ export class Dribble {
    *  strip at the size of the matches, following the letter being written when the line is longer than the screen. */
   frame() {
     const st = this.st, r = this.rect, S = this.S, L = this.L || this.slots[this.slots.length - 1];
-    let s, tx, tz; // pixels per metre, and the point of the pitch shown in the middle of the writing area
+    let s, tx, tz, ty = r.y + r.h / 2; // pixels per metre, the point of the pitch shown in the middle of the screen's width, and how far down it goes
     if (this.giant) {
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       const add = (p, m, up = 0) => { x0 = Math.min(x0, p.x - m - up); x1 = Math.max(x1, p.x + m); z0 = Math.min(z0, p.z - m); z1 = Math.max(z1, p.z + m); };
@@ -342,12 +346,16 @@ export class Dribble {
       const U = this.size === 'mid' ? mid : Math.min(r.h / 4.3, base, r.w / 2.9, mid * 0.74); // on a narrow screen too, mini stays smaller than medium
       const wait = 2.6 / S, lineW = this.width + 2 + wait, half = r.w / U / 2; // the striker waits just past the end of the line
       let cx = (this.width + wait) / 2;
-      if (lineW * U > r.w) { const lo = -1.15 + half, hi = this.width + wait + 0.4 - half; if (lo <= hi) cx = clamp(L.x + L.w / 2 + 0.2, lo, hi); }
-      const w = this.world(cx, 0.6);
-      s = U / S; tx = w.x; tz = w.z;
+      if (roomy(st.W, st.H)) { // a tablet: the hand keeps glass under it, from the first letter to the last
+        const ls = this.slots, at = (q) => q.x + q.w / 2;
+        cx = lookAt({ first: at(ls[0]), last: at(ls[ls.length - 1]), now: at(L), mid: this.width / 2 }, U, st.W);
+      } else if (lineW * U > r.w) { const lo = -1.15 + half, hi = this.width + wait + 0.4 - half; if (lo <= hi) cx = clamp(L.x + L.w / 2 + 0.2, lo, hi); }
+      const w = this.world(cx, 0.5);
+      s = U / S; tx = w.x; tz = w.z; ty = midHeight(r, st.H, U, 2.5, -1.5);
     }
+    this.pxu = s * S;
     const fov = 34, h = st.H / 2 / (s * Math.tan((fov * Math.PI) / 360));
-    const camX = tx - (r.y + r.h / 2 - st.H / 2) / s, camZ = tz + (r.x + r.w / 2 - st.W / 2) / s;
+    const camX = tx - (ty - st.H / 2) / s, camZ = tz + (r.x + r.w / 2 - st.W / 2) / s;
     return { pos: [camX, h, camZ], look: [camX, 0, camZ], up: [-1, 0, 0], fov };
   }
 
@@ -371,9 +379,11 @@ export class Dribble {
     pen.see(e);
     if (!this.live) return;
     if (this.phase === 'cele') { if (this.tp > 0.7 && !(e.pointerType === 'touch' && pen.recent)) this.finishRound(); return; } // a tap moves on (not a resting palm)
-    if (this.phase !== 'trace' || this.st.tween || pen.palm(e)) return;
+    const sliding = this.phase === 'pan'; // the line is still sliding to the next letter
+    if ((this.phase !== 'trace' && !sliding) || (this.st.tween && !sliding) || pen.palm(e)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const L = this.L; if (!L || L.done) return;
+    if (sliding) { this.st.settle(() => L.tracer.toStart(this.snapDot(L, this.toLocal(e)))); this.phase = 'trace'; } // it stops under the stylus
     if (this.pointer !== null) { // a palm landed just before the stylus: the stylus takes over
       if (e.pointerType !== 'pen' || this.ptype === 'pen') return;
       if (this.sess && L.tracer.si === this.sess.si0) { L.tracer.k = this.sess.k0; L.tracer.active = false; if (this.sess.ok) L.ink.pop(); }
@@ -383,15 +393,17 @@ export class Dribble {
     if (this.demo) this.demo = null;
     const tr = L.tracer, p = this.snapDot(L, this.toLocal(e));
     this.pointer = e.pointerId; this.ptype = e.pointerType;
+    this.nib = new Nib(e, (x, y) => this.toLine(x, y));
     try { this.cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     const res = tr.down(p, performance.now()), dot = !!(tr.stroke && tr.stroke.dot);
     this.sess = { k0: tr.k, si0: tr.si, a0: res.ok && !dot ? tr.along(tr.k) : 0, ok: res.ok, dot, reason: res.reason, len: 0, last: p };
     if (res.restarted) L.ink = L.ink.filter((k) => k.si !== tr.si);
-    if (res.ok) { L.ink.push({ si: tr.si, pts: [p], dot }); if (!dot) this.fly = []; } // the ball comes straight under the stylus
+    if (res.ok) { L.ink.push({ si: tr.si, pts: [p], dot, raw: this.nib.pts, at: this.nib.at }); if (!dot) this.fly = []; } // the ball comes straight under the stylus
     this.dirty = true;
   }
 
   move(e) {
+    if (this.nib) this.nib.add(e);
     if (!this.live || e.pointerId !== this.pointer || !this.sess) return;
     const L = this.L; if (!L || L.done) return;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -406,9 +418,16 @@ export class Dribble {
   }
 
   up(e) {
+    if (this.nib && e.pointerId === this.nib.id) this.nib = null;
     if (e.pointerId !== this.pointer) return;
     this.pointer = null;
     try { this.cv.releasePointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    this.lifted();
+    if (this.live && this.phase === 'trace' && !this.giant && !this.st.tween) this.pan(); // the stylus had stopped the line half-way: back to the middle
+  }
+
+  /** The stylus has left the glass: does the letter go on, or does it need more help? */
+  lifted() {
     const L = this.L, s = this.sess; this.sess = null;
     if (!this.live || this.phase !== 'trace' || !L || L.done || !s) return;
     this.dirty = true;
@@ -434,10 +453,12 @@ export class Dribble {
     const L = this.L, si = L.tracer.si - 1, k = L.g.strokes[si], mate = k.dot ? L.mates[si] : null;
     const lastOfText = letterDone && this.cur === this.slots.length - 1;
     this.pointer = null; this.sess = null; this.dirty = true;
+    if (this.nib) this.nib.counted();
     this.snd.step(si); this.snd.buzz(8);
     if (k.dot) this.on.pass && this.on.pass(mate ? 'mate' : lastOfText ? 'shot' : 'dot');
     if (letterDone) {
       L.done = true;
+      this.on.ink && this.on.ink({ line: 'd' + this.lineNo, text: this.text, u: this.pxu, c: L.ch, h: L.help, ms: performance.now() - (L.ink[0] ? L.ink[0].at : 0), strokes: L.ink.map((q) => q.raw) });
       for (const o of L.obs) if (!o.done) this.beat(o);
       this.snd.letter(); this.snd.buzz(18);
       this.on.letter && this.on.letter(this.cur, L);

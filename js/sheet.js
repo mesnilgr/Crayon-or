@@ -79,6 +79,16 @@ export class Sheet {
       g.lineTo(s[s.length - 1].x, s[s.length - 1].y); g.stroke();
     }
   }
+  /** What was written, row by row, in letter units: [{ u: pixels per unit, strokes: [[{ x, y }]] }]. */
+  written() {
+    const rows = this.rows.map((r) => ({ u: r.u, y: r.y, strokes: [] }));
+    if (rows.length) for (const s of this.strokes) {
+      const mid = s.reduce((a, p) => a + p.y, 0) / s.length;
+      const r = rows.reduce((b, q) => (Math.abs(mid - q.y + q.u / 2) / q.u < Math.abs(mid - b.y + b.u / 2) / b.u ? q : b)); // the nearest row
+      r.strokes.push(s.map((p) => ({ x: p.x / r.u, y: (r.y - p.y) / r.u })));
+    }
+    return rows.filter((r) => r.strokes.length);
+  }
   /** The page as a picture, cut below the last line written on. */
   image() {
     const low = Math.max(...this.strokes.flat().map((p) => p.y)), row = this.rows.find((r) => r.y + r.u >= low);

@@ -10,6 +10,7 @@ import { T, PARENTS, SOURCES } from './i18n.js';
 import { WEEKS, withPaper, daysOf, buildSession, bonusItem, practiceItem, cue, familyOf, FAMILIES } from './program.js';
 import { shrink, photoFile, savePhoto, deletePhoto, listPhotos, deletePlayerPhotos } from './photos.js';
 import { glyph, LOWER, UPPER, DIGITS, MOVES, hasGlyph } from './letters.js';
+import { InkBook, dayKey, arrange, drawPage } from './ink.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, attrs = {}, ...kids) {
@@ -25,6 +26,7 @@ const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion:
 
 const store = new Store();
 const snd = new Sound();
+const ink = new InkBook(); // everything the child writes, day by day
 let stadium, pad, sheet, dribble;
 let lang = store.s.lang;
 let t = T[lang];
@@ -112,7 +114,8 @@ function tick(dt, draw = true) {
 /** Fast-forward the game without drawing (used by the automatic play tests). */
 function run(seconds, dt = 1 / 30) { for (let s = 0; s < seconds; s += dt) tick(dt, false); stadium.render(); pad.draw(); dribble.draw(); }
 function loop(on) { running = on; if (on) { lastT = performance.now(); requestAnimationFrame(frame); } }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { running = false; snd.hush(); } else if (window.__booted && !window.__manual && !running) loop(true); });
+window.addEventListener('pagehide', () => ink.flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) { running = false; snd.hush(); ink.flush(); } else if (window.__booted && !window.__manual && !running) loop(true); });
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
@@ -254,30 +257,69 @@ function openAlbum() {
 const dateOf = (ms) => new Date(ms).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 /** A photo with a gold ring round the letter the child chose. */
 function photoView(p) { return el('div', { class: 'photo' }, el('img', { src: p.src, alt: p.label || t.paperTitle }), p.star ? el('i', { class: 'pring', style: `left:${p.star.x * 100}%;top:${p.star.y * 100}%` }) : null); }
-async function showBook(body) {
-  let list = [];
-  try { list = await listPhotos(store.pl.id); } catch (e) { /* storage blocked: show an empty notebook */ }
-  if (!body.isConnected || albumTab !== 'book') return;
-  body.append(el('p', { style: 'margin:0', text: list.length ? t.bookHint : t.bookEmpty }));
-  body.append(el('div', { class: 'book' }, list.map((p) => el('button', { class: 'page', onclick: () => { snd.tap(); openPhoto(p); } }, photoView(p), el('b', { text: dateOf(p.t) }), el('span', { text: p.label })))));
+/** The day of a page, written out: « vendredi 1 janvier 2027 ». */
+function dayName(day) {
+  const [y, m, d] = day.split('-').map(Number), s = new Date(y, m - 1, d, 12).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return s[0].toUpperCase() + s.slice(1);
 }
-function openPhoto(p) {
-  // prepared in advance: phones only open the share menu straight from the tap
-  const d = new Date(p.t), two = (n) => String(n).padStart(2, '0');
+/** Everything written on one day, laid out on white A4 pages. px: width of a page in pixels. */
+async function dayPages(day, px) {
+  const pl = store.pl, { mm, pages } = arrange(await ink.day(pl.id, day));
+  try { await document.fonts.load('400 40px Andika'); } catch (e) { /* the date gets another font */ }
+  return pages.map((p, i) => drawPage(document.createElement('canvas'), p, mm, { px, title: [pl.name, dayName(day), pages.length > 1 ? `${i + 1} / ${pages.length}` : ''].filter(Boolean).join('  ·  ') }));
+}
+/** A small white page that opens the real one. */
+function dayThumb(day, onclick) {
+  const paper = el('div', { class: 'a4' });
+  return { paper, node: el('button', { class: 'page', onclick: () => { snd.tap(); onclick(); } }, paper, el('b', { text: day === dayKey() ? t.dayToday : dayName(day) }), el('span', { text: t.dayLabel })) };
+}
+/** Puts back the card that is on screen now. */
+function cardAgain() { const kids = [...$('cardBox').childNodes]; return () => card(kids); }
+let urls = [];
+async function openDay(day, back) {
+  const pl = store.pl, pages = await dayPages(day, 1654);
+  for (const u of urls) URL.revokeObjectURL(u);
+  urls = [];
+  const who = (pl.name || '').normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const files = await Promise.all(pages.map((cv, i) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(new File([b], `feuille${who ? '-' + who : ''}-${day}${pages.length > 1 ? '-' + (i + 1) : ''}.png`, { type: 'image/png' })) : rej(new Error('no image'))), 'image/png'))));
+  card(el('h2', { text: dayName(day) }), ink.lost ? el('p', { text: t.dayNoSave }) : null,
+    el('div', { class: 'actions' }, files.length ? shareButton(Promise.resolve(files)) : null, el('button', { class: 'btn ghost', text: t.back, onclick: () => { snd.tap(); back(); } })),
+    el('div', { class: 'a4s' }, files.map((f) => { const u = URL.createObjectURL(f); urls.push(u); return el('img', { src: u, alt: t.dayLabel }); })));
+  $('cardBox').classList.add('wide');
+}
+
+async function showBook(body) {
+  let photos = [];
+  try { photos = await listPhotos(store.pl.id); } catch (e) { /* storage blocked: show what there is */ }
+  const days = await ink.days(store.pl.id);
+  if (!body.isConnected || albumTab !== 'book') return;
+  // newest first; the white page of a day comes before its photos
+  const todo = [], items = [
+    ...days.map((day) => { const th = dayThumb(day, () => openDay(day, openAlbum)); todo.push([day, th.paper]); return { k: day + '~', node: th.node }; }),
+    ...photos.map((p) => ({ k: dayKey(new Date(p.t)) + ' ' + String(p.t), node: el('button', { class: 'page', onclick: () => { snd.tap(); openPhoto(p); } }, photoView(p), el('b', { text: dateOf(p.t) }), el('span', { text: p.label })) })),
+  ].sort((a, b) => (a.k < b.k ? 1 : -1));
+  body.append(el('p', { style: 'margin:0', text: items.length ? t.bookHint : t.bookEmpty }), el('div', { class: 'book' }, items.map((x) => x.node)));
+  for (const [day, paper] of todo) { if (!body.isConnected || albumTab !== 'book') return; paper.append(...(await dayPages(day, 420)).slice(0, 1)); }
+}
+/** Save or share pictures. They are prepared in advance: phones only open the share menu straight from the tap. */
+function shareButton(ready) {
   const share = el('button', { class: 'btn', text: t.bookShare, disabled: true });
-  photoFile(p, `crayon-dor-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.jpg`).then((f) => {
+  ready.then((files) => {
     share.disabled = false;
     share.addEventListener('click', async () => {
       snd.tap();
-      if (navigator.canShare && navigator.canShare({ files: [f] })) {
-        try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') toast(t.bookShareFail); }
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') toast(t.bookShareFail); }
         return;
       }
-      const url = URL.createObjectURL(f), a = el('a', { href: url, download: f.name });
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      for (const f of files) { const url = URL.createObjectURL(f), a = el('a', { href: url, download: f.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
       toast(t.bookSaved);
     });
   }).catch(() => share.remove());
+  return share;
+}
+function openPhoto(p) {
+  const share = shareButton(photoFile(p, `crayon-dor-${dayKey(new Date(p.t))}.jpg`).then((f) => [f]));
   const back = () => { snd.tap(); openAlbum(); };
   card(el('h2', { text: dateOf(p.t) }), photoView(p), el('p', { text: p.label }), el('div', { class: 'actions' },
     share, el('button', { class: 'btn ghost small', text: t.back, onclick: back }),
@@ -295,7 +337,8 @@ function seg(options, value, onPick, stack = false) {
 function openParents() {
   const P = PARENTS[lang], pl = store.pl, body = openPanel(P.title);
   const doc = el('div', { class: 'doc' });
-  doc.append(el('p', { class: 'lead', text: P.lead }));
+  const today = el('div', { class: 'daybox' }); doc.append(el('h3', { text: t.dayTitle }), today); showToday(today);
+  doc.append(el('h3', { text: P.leadTitle }), el('p', { class: 'lead', text: P.lead }));
   doc.append(el('h3', { text: P.planTitle }));
   const dl = el('dl'); for (const [a, b] of P.milestones) dl.append(el('dt', { text: a }), el('dd', { text: b })); doc.append(dl, el('p', { text: P.planNote }));
   doc.append(el('h3', { text: P.whyTitle }));
@@ -324,13 +367,26 @@ function openParents() {
   body.append(doc);
 }
 
+/** The latest white page, at the top of the parents' corner: what they come for in the evening. */
+async function showToday(box) {
+  const pl = store.pl, [day] = await ink.days(pl.id), say = (text) => el('p', { text: text.replace('{name}', pl.name || t.yourChild) });
+  if (!box.isConnected) return;
+  if (!day) { box.append(say(t.dayEmpty)); return; }
+  const see = () => openDay(day, openParents), th = dayThumb(day, see);
+  box.append(th.node, el('div', { class: 'daytext' }, say(t.dayText), el('button', { class: 'btn', text: t.daySee, onclick: () => { snd.tap(); see(); } }),
+    el('button', { class: 'btn small ghost', text: t.dayAll, onclick: () => { snd.tap(); albumTab = 'book'; openAlbum(); } })));
+  th.paper.append(...(await dayPages(day, 420)).slice(0, 1));
+}
+
 // ------------------------------------------------------------------ cards (dialogs)
-function card(...kids) { const b = $('cardBox'); b.replaceChildren(...kids.flat().filter(Boolean)); show('card'); b.scrollTop = 0; return b; }
+function card(...kids) { const b = $('cardBox'); b.className = 'cardbox'; b.replaceChildren(...kids.flat().filter(Boolean)); show('card'); b.scrollTop = 0; return b; }
+/** « Ma feuille du jour », on the cards that end a match or a trial. */
+const dayButton = () => el('button', { class: 'btn ghost', text: t.dayMine, onclick: () => { snd.tap(); openDay(dayKey(), cardAgain()); } });
 function closeCard() { $('card').classList.remove('on'); }
 
 function askReset() {
   card(el('h2', { text: t.resetAsk }), el('div', { class: 'actions' },
-    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; deletePlayerPhotos(old.id).catch(() => {}); store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps, paper: old.paper || 3 }; store.save(); openParents(); } }),
+    el('button', { class: 'btn danger', text: t.yes, onclick: () => { const i = store.s.cur, old = store.pl; deletePlayerPhotos(old.id).catch(() => {}); ink.erase(old.id).catch(() => {}); store.s.players[i] = { ...newPlayer(i), name: old.name, num: old.num, shirt: old.shirt, hand: old.hand, pace: old.pace, reps: old.reps, paper: old.paper || 3 }; store.save(); openParents(); } }),
     el('button', { class: 'btn', text: t.no, onclick: openParents })));
 }
 
@@ -352,7 +408,7 @@ function openPlayer(i) {
       field(t.pace, seg([[1, t.pace1], [2, t.pace2]], draft.pace, (v) => { draft.pace = v; render(); }, true)),
       el('div', { class: 'actions' },
         el('button', { class: 'btn', text: t.save, onclick: () => { Object.assign(p, draft, { name: draft.name.trim() }); store.save(); applyPlayerLook(); show('home'); renderHome(); } }),
-        store.s.players.length > 1 ? el('button', { class: 'btn small danger', text: t.remove, onclick: () => { store.forget(p.id); deletePlayerPhotos(p.id).catch(() => {}); store.s.players.splice(i, 1); store.s.cur = 0; store.save(); applyPlayerLook(); show('home'); renderHome(); } }) : null));
+        store.s.players.length > 1 ? el('button', { class: 'btn small danger', text: t.remove, onclick: () => { store.forget(p.id); deletePlayerPhotos(p.id).catch(() => {}); ink.erase(p.id).catch(() => {}); store.s.players.splice(i, 1); store.s.cur = 0; store.save(); applyPlayerLook(); show('home'); renderHome(); } }) : null));
   };
   render();
 }
@@ -517,6 +573,7 @@ function showMe() {
 
 function wirePad() {
   pad.on.touch = () => snd.unlock();
+  pad.on.ink = (o) => ink.letter({ ...o, player: store.pl.id, kind: G.item ? G.item.type : 'glyph' });
   pad.on.hint = (kind, slot) => {
     if (kind === 'start') coachSay(slot.help === 'memo' ? t.hintStartMemo : t.hintStart);
     else { coachSay(t.hintModel); $('model').classList.remove('gone'); }
@@ -657,11 +714,13 @@ function trialEnd() {
     el('div', { class: 'actions' },
       next ? el('button', { class: 'btn', text: D.next.replace('{p}', D.parts[next].toLowerCase()), onclick: () => { snd.tap(); closeCard(); startTrial(next); } }) : null,
       el('button', { class: next ? 'btn ghost' : 'btn', text: D.again, onclick: () => { snd.tap(); closeCard(); startTrial(part); } }),
+      dayButton(),
       el('button', { class: 'btn ghost', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } })));
 }
 function wireDribble() {
   const D = dribble;
   D.on.touch = () => snd.unlock();
+  D.on.ink = (o) => ink.letter({ ...o, player: store.pl.id, kind: D.size });
   D.on.hint = (kind) => { coachSay(t.dribble.hint[kind]); if (kind === 'way') $('model').classList.remove('gone'); };
   D.on.need = (kind) => coachSay(t.dribble[kind], kind !== 'dot'); // a dot is coming: a pass to the partner, or the final shot
   D.on.pass = (kind) => { snd.pass(); if (kind !== 'shot' && G.line) coachSay(G.line); };
@@ -791,7 +850,7 @@ function openSheet(o) {
   if (!o.said) { if (o.glyphs) for (const c of o.glyphs) m.append(glyphCanvas(c, { size: 84, numbers: true })); else m.append(el('div', { class: 'txt', text: o.text })); }
   $('sheetPlan').textContent = t.sheetPlan[o.plan]; $('sheetUndo').textContent = t.sheetUndo; $('sheetClear').textContent = t.sheetClear; $('sheetDone').textContent = t.paperDone;
   $('sheetHear').hidden = !o.said; $('sheetHear').textContent = t.listen; $('sheetHear').onclick = () => snd.say(o.said, lang);
-  $('sheetDone').onclick = () => { if (sheet.empty) return; snd.tap(); const src = sheet.image(); $('sheet').classList.remove('on'); o.done(src); };
+  $('sheetDone').onclick = () => { if (sheet.empty) return; snd.tap(); const src = sheet.image(); ink.page(store.pl.id, o.text || (o.glyphs || []).join(' '), sheet.written()); $('sheet').classList.remove('on'); o.done(src); };
   show('sheet');
   const big = Math.min(window.innerWidth, window.innerHeight) > 600, u = Math.round((big ? 44 : 32) - Math.min(G.w || 0, 15) * (big ? 1.1 : 0.4)); // smaller and smaller through the season
   sheet.open(o.plan === 'sizes' ? [u * 2, Math.round(u * 1.2), Math.round(u * 0.7)] : [u]);
@@ -907,7 +966,7 @@ function finalWhistle(it) {
     el('p', { text: it.trophy ? t.finalTrophyText : it.beaten ? t.finalBeaten.replace('{name}', keeperName(over.w)) : `${t.finalWin} !` }),
     trio, cards,
     el('p', { class: 'tip', text: t.finalTomorrow }),
-    el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } })));
+    el('div', { class: 'actions' }, el('button', { class: 'btn', text: t.home, onclick: () => { snd.tap(); show('home'); renderHome(); } }), dayButton()));
 }
 
 // ---- rapid fire: as many letters as possible, each one becomes a shot
@@ -960,7 +1019,7 @@ function rafaleEnd() {
 }
 
 // ------------------------------------------------------------------ go
-window.CrayonDor = { store, get stadium() { return stadium; }, get pad() { return pad; }, get dribble() { return dribble; }, startTrial, get G() { return G; }, tick, run, loop, startMatch, startPractice, nextItem, kick, endKick, setLang, renderHome, snd };
+window.CrayonDor = { store, ink, openDay, get stadium() { return stadium; }, get pad() { return pad; }, get dribble() { return dribble; }, startTrial, get G() { return G; }, tick, run, loop, startMatch, startPractice, nextItem, kick, endKick, setLang, renderHome, snd };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({ t: store.s.t }));
 if (hot && hot.ready) { hot.ready(() => boot()); setTimeout(boot, 2500); } else boot();

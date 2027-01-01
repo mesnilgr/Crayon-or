@@ -71,6 +71,13 @@ export class Tracer {
     return s.dot ? 0 : this.along(this.k) / (s.len || 1);
   }
 
+  /** How far p is from where the stroke to come may start. */
+  toStart(p) {
+    const s = this.stroke; if (!s) return Infinity;
+    const d = dist(p, this.pt(this.k));
+    return this.k === 0 && s.bar && this.lefty ? Math.min(d, dist(p, this.pt(s.pts.length - 1))) : d;
+  }
+
   down(p, now = 0) {
     if (this.done) return { ok: false, reason: 'done' };
     const s = this.stroke;

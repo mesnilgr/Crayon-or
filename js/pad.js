@@ -5,6 +5,8 @@ import { glyph, layout, LETTER_GAP } from './letters.js';
 import { Tracer } from './tracer.js';
 import { pen } from './sheet.js';
 import { FIELD } from './stadium.js';
+import { Nib } from './ink.js';
+import { roomy, lookAt, midHeight } from './desk.js';
 
 const TAU = Math.PI * 2;
 const TOL = { guide: 0.44, fade: 0.4, memo: 0.37 };
@@ -16,8 +18,8 @@ export class Pad {
     this.slots = []; this.cur = 0; this.active = false; this.alpha = 0; this.wantAlpha = 0;
     this.parts = []; this.scratch = []; this.demo = null; this.t = 0;
     this.maxPx = 130; this.minPx = 46; this.lefty = false;
-    this.on = {}; // callbacks: stroke, letter, done, hint, pick, busy
-    this.pointer = null; this.lockUntil = 0; this.pickMode = false;
+    this.on = {}; // callbacks: stroke, letter, ink, done, hint, pick, busy
+    this.pointer = null; this.pickMode = false; this.nib = null; this.lineNo = 0;
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
     const up = (e) => this.up(e);
@@ -41,7 +43,7 @@ export class Pad {
     this.spread = !!opt.spread;
     const x0 = -lay.width / 2;
     this.gaps = (lay.gaps || []).map((gx) => x0 + gx);
-    this.x0 = x0; this.width = lay.width; this.text = text;
+    this.x0 = x0; this.width = lay.width; this.text = Array.isArray(text) ? text.join('') : text; this.lineNo++;
     this.slots = lay.slots.map((s, i) => {
       const mode = Array.isArray(modes) ? modes[Math.min(i, modes.length - 1)] : modes;
       return { ch: s.ch, x: x0 + s.x, w: s.w, glyph: s.glyph, mode, help: mode, misses: 0, tries: 0, ink: [], done: false, clean: true, tracer: null, star: false };
@@ -82,8 +84,9 @@ export class Pad {
     const maxPx = pen.on ? Math.max(this.minPx, this.maxPx * 0.72) : this.maxPx; // a stylus writes closer to real size
     let px = Math.min(pad.h / stripH, maxPx, pad.w / 2.9);
     let cx;
-    const fit = pad.w / lineW;
-    if (lineW * px <= pad.w) cx = 0;                                   // the whole line fits
+    const fit = pad.w / lineW, mid = (q) => q.x + q.w / 2;
+    if (roomy(this.W, this.H) && !all) cx = lookAt({ first: mid(this.slots[0]), last: mid(this.slots[this.slots.length - 1]), now: mid(s), mid: 0 }, px, this.W); // a tablet: the hand keeps glass under it
+    else if (lineW * px <= pad.w) cx = 0;                              // the whole line fits
     else if (all || (!this.spread && fit >= Math.max(this.minPx, px * 0.6))) { px = fit; cx = 0; } // a word: shrink a little so that it does
     else { // else follow the letter being written, without sliding past either end of the mat
       px = Math.max(this.minPx, Math.min(px, pad.w / 3.3));
@@ -92,10 +95,11 @@ export class Pad {
       cx = lo > hi ? 0 : Math.max(lo, Math.min(hi, cx));
     }
     this.px = px;
-    const shot = this.st.topDown(cx, FIELD.baseZ - (FIELD.stripTop + FIELD.stripBottom) / 2, this.W / px, pad);
+    const down = midHeight(pad, this.H, px, FIELD.stripTop, FIELD.stripBottom) - (pad.y + pad.h / 2); // from the middle of the writing area to the middle of the small letters
+    const shot = this.st.topDown(cx, FIELD.baseZ - 0.5 - down / px, this.W / px, pad);
     this.lastShot = shot;
     if (only) return;
-    if (snap) this.st.snapShot(shot); else { this.st.goTo(shot, 0.3); this.lockUntil = this.t + 0.24; }
+    if (snap) this.st.snapShot(shot); else this.st.goTo(shot, 0.3);
   }
 
   // ---------------------------------------------------------------- pointer
@@ -116,23 +120,28 @@ export class Pad {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     this.on.touch && this.on.touch();
-    const p = this.toLine(e);
+    let p = this.toLine(e);
     if (this.gliding) return;
     if (this.pickMode) { this.pick(p); return; }
-    if (this.t < this.lockUntil) return;
     const s = this.slot; if (!s || s.done) return;
     if (this.demo) this.stopDemo();
+    if (this.st.tween) { // the line is still sliding to the next letter: it stops under the stylus
+      this.st.settle(() => { const q = this.toLine(e); return s.tracer.toStart({ x: q.x - s.x, y: q.y }); });
+      p = this.toLine(e);
+    }
     this.pointer = e.pointerId; this.ptype = e.pointerType;
+    this.nib = new Nib(e, (x, y) => this.toLine({ clientX: x, clientY: y }));
     try { this.cv.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     const tr = s.tracer, local = { x: p.x - s.x, y: p.y };
     const res = tr.down(local, performance.now());
     this.sess = { k0: tr.k, si0: tr.si, len: 0, last: p, ok: res.ok, reason: res.reason, pts: [p] };
     if (res.restarted) s.ink = s.ink.filter((k) => k.si !== tr.si);
-    if (res.ok) { s.ink.push({ pts: [p], dot: tr.stroke.dot, si: tr.si }); }
+    if (res.ok) { s.ink.push({ pts: [p], dot: tr.stroke.dot, si: tr.si, raw: this.nib.pts, at: this.nib.at }); }
     else if (s.help === 'memo') this.scratch.push({ pts: [p], life: 1, held: true });
   }
 
   move(e) {
+    if (this.nib) this.nib.add(e);
     if (!this.active || e.pointerId !== this.pointer) return;
     const s = this.slot; if (!s || !this.sess) return;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -149,9 +158,17 @@ export class Pad {
   }
 
   up(e) {
+    if (this.nib && e.pointerId === this.nib.id) this.nib = null;
     if (e.pointerId !== this.pointer) return;
     this.pointer = null;
     try { this.cv.releasePointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    this.lifted();
+    const c = this.st.cam.pos, to = this.active && !this.gliding && !this.st.tween && this.lastShot ? this.lastShot.pos : null;
+    if (to && Math.hypot(c.x - to[0], c.z - to[2]) > 0.05) this.st.goTo(this.lastShot, 0.3); // the stylus had stopped the line half-way: back to the middle
+  }
+
+  /** The stylus has left the glass: does the letter go on, or does it need more help? */
+  lifted() {
     const s = this.slot; if (!this.active || !s || s.done) return;
     for (const sc of this.scratch) sc.held = false;
     const tr = s.tracer, sess = this.sess, siBefore = tr.si;
@@ -189,6 +206,7 @@ export class Pad {
 
   strokeDone(si, letterDone) {
     const s = this.slot;
+    if (this.nib) this.nib.counted();
     const end = s.ink[s.ink.length - 1];
     if (end && end.pts.length) this.burst(end.pts[end.pts.length - 1], 6, '#fff7c2');
     this.snd.step(si); this.snd.buzz(8);
@@ -199,6 +217,7 @@ export class Pad {
   letterDone() {
     const s = this.slot, tr = s.tracer;
     s.done = true;
+    this.on.ink && this.on.ink({ line: 'm' + this.lineNo, text: this.text, u: this.px, c: s.ch, h: s.help, ms: performance.now() - (s.ink[0] ? s.ink[0].at : 0), strokes: s.ink.map((k) => k.raw) });
     s.precision = tr.precision(); s.speed = tr.speed();
     s.star = s.precision >= 0.8 && s.clean;
     // paint the child's own line on the pitch
